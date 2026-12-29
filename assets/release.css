@@ -93,3 +93,11 @@ nav button{flex-direction:column;gap:3px;font-size:12px;padding:9px 0 0}
 .nickname{max-width:100%}
 #nick{background:white;border-radius:10px;padding:12px;margin-bottom:8px;font-size:17px}
 .removePic{display:block;color:#666;margin-top:12px}
+.field{display:block;margin:10px 0}
+.field span{display:block;font-size:12px;opacity:.7;margin-bottom:4px}
+.field input{width:100%;padding:10px 12px;border-radius:10px;background:#0001}
+.dark .field input{background:#fff1;color:#fff}
+.previewBox{margin:10px 0;padding:10px 12px;border-radius:10px;background:#00000008;font-size:13px;line-height:1.5}
+.dark .previewBox{background:#ffffff0d}
+.sheetBtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.danger,.dangerBtn{color:#d32f2f!important}

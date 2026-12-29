@@ -30,7 +30,7 @@ function waveToggle(){
  waveActive=true
  shufflePlay()
 }
-let query='',sortBy=localStorage.sortBy||'plays',repeat=0,baseQueue=null
+let query='',sortBy=localStorage.sortBy||'plays',repeat=0,baseQueue=null,editorMode=localStorage.editorMode==='1'
 function waveBody(){if(waveActive)go(5);else waveToggle()}
 function score(a){return tracks[a].reduce((n,i)=>n+songs[i][2],0)}
 function sortedAlbums(by='plays'){
@@ -164,7 +164,7 @@ function indicator(i){
 }
 function songRow(i,prefix='',suffix='',cover=true){
  const hot=playing&&i===cur
- return btn('pick('+i+')',prefix+(cover?img(songs[i][1]):'')+info(i)+(suffix||(!hot?'<span class="num">'+clock(songs[i][5]||192)+'</span>':''))+indicator(i),'row'+(hot?' sounding':''))
+ return '<div class="row trackWrap'+(hot?' sounding':'')+'">'+btn('pick('+i+')',prefix+(cover?img(songs[i][1]):'')+info(i)+(suffix||(!hot?'<span class="num">'+clock(songs[i][5]||192)+'</span>':''))+indicator(i),'row')+(editorMode?btn('openTagEditor('+i+')','✎','moreBtn'):'')+'</div>'
 }
 function rows(ids,rank=false){
  return ids.map((i,j)=>songRow(i,rank?'<span class="num">'+String(j+1).padStart(2,'0')+'</span>':'',rank?'<b>'+songs[i][2]+'</b>':'')).join('')||'<p>Пока пусто</p>'
@@ -307,7 +307,72 @@ s+=line('Медиатека',8)+'<input id="query" type="search" placeholder="П
 
 if(page===4)s+=img(a,'big')+'<div class="line">'+btn('go('+(10+a)+')','<h2>'+songs[cur][0]+'</h2><small>'+links(credits[cur])+'</small>')+btn('like()',icon('heart',likes.includes(cur)))+'</div><input id="seek" type="range" max="'+duration()+'" value="'+sec+'" oninput="sec=+this.value;tick()" onchange="if(live)AudioLibrary.seek(sec*1000)"><div class="line" style="margin:0"><small id="time">'+clock(sec)+'</small><small>'+clock(duration())+'</small></div><div class="controls">'+btn('shuffle()',icon('shuffle'),baseQueue?'enabled':'muted')+btn('step(-1)',icon('prev'))+btn('toggle()',play,'circle')+btn('step(1)',icon('next'))+btn('cycle()',icon('repeat')+(repeat===2?'¹':''),repeat?'enabled':'muted')+'</div>'+more(8,cur,'Добавить в плейлист')+line('Очередь',7)+'<p>'+(live?'На телефоне':'Демо без звука')+'</p>'
 if(page===5)s+=line('Новая музыка')+'<input type="range" value="'+novel+'" oninput="localStorage.novel=novel=this.value;this.nextSibling.textContent=novel+\' %\'"><small>'+novel+' %</small><p>Сейчас треки перемешиваются случайно. Подборки появятся после подключения источников.</p>'+line('Дальше',7)+rows(queue.slice(queue.indexOf(cur)+1).concat(queue.slice(0,queue.indexOf(cur))).slice(0,4))
-if(page===6)s+=btn('AudioLibrary.pin()','Добавить виджет на рабочий стол '+icon('plus'),'row')+line('Настройки волны',5)+'<h1>Источники</h1><p>Пока это макет. Доступность бесплатного прослушивания зависит от сервиса.</p>'+['На телефоне',...sources].map(t=>btn('msg(\'Подключение пока недоступно\')','<b class="grow">'+t+'</b><small>Демо</small>'+icon('plus'),'row')).join('')
+function toggleEditorMode(){
+ editorMode=!editorMode
+ localStorage.editorMode=editorMode?'1':'0'
+ draw()
+ msg(editorMode?'Режим редактора включён':'Режим редактора выключен')
+}
+function extraTrackMenu(i){
+ if(!editorMode)return ''
+ return btn('closeSheet();openTagEditor('+i+')','Редактировать теги','row')+btn('closeSheet();confirmDeleteTrack('+i+')','Удалить с устройства','row danger')
+}
+function openTagEditor(i){
+ let el=$('#sheet')
+ if(!el&&typeof document!=='undefined'&&document.createElement){el=document.createElement('div');el.id='sheet';document.body.appendChild(el)}
+ if(!el)return
+ const curTitle=live?String(files[i][1]||''):songs[i][0]
+ const curArtist=live?String(files[i][2]||''):artist(i)
+ const curAlbum=live?String(files[i][3]||''):albums[songs[i][1]][0]
+ el.innerHTML='<div class="sheetBack" onclick="closeModal()"><div class="sheet" onclick="event.stopPropagation()">'
+  +'<h2>Редактировать теги</h2>'
+  +'<label class="field"><span>Название</span><input id="edTitle" value="'+esc(curTitle)+'" oninput="previewTagEdit('+i+')"></label>'
+  +'<label class="field"><span>Исполнитель</span><input id="edArtist" value="'+esc(curArtist)+'" oninput="previewTagEdit('+i+')"></label>'
+  +'<label class="field"><span>Альбом</span><input id="edAlbum" value="'+esc(curAlbum)+'" oninput="previewTagEdit('+i+')"></label>'
+  +'<div id="edPreview" class="previewBox"></div>'
+  +'<div class="sheetBtns">'+btn('saveTagEdit('+i+')','Сохранить','chip on')+btn('confirmDeleteTrack('+i+')','Удалить с устройства','chip dangerBtn')+btn('closeModal()','Отмена','chip')+'</div>'
+  +'</div></div>'
+ previewTagEdit(i)
+}
+function previewTagEdit(i){
+ const box=$('#edPreview');if(!box)return
+ const t=$('#edTitle').value.trim(),a=$('#edArtist').value.trim(),al=$('#edAlbum').value.trim()
+ const ot=live?String(files[i][1]||''):songs[i][0],oa=live?String(files[i][2]||''):artist(i),oal=live?String(files[i][3]||''):albums[songs[i][1]][0]
+ const diffs=[]
+ if(t!==ot)diffs.push('Название: '+esc(ot)+' → <b>'+esc(t)+'</b>')
+ if(a!==oa)diffs.push('Исполнитель: '+esc(oa)+' → <b>'+esc(a)+'</b>')
+ if(al!==oal)diffs.push('Альбом: '+esc(oal)+' → <b>'+esc(al)+'</b>')
+ box.innerHTML=diffs.length?'<small>Предпросмотр изменений:</small>'+diffs.map(d=>'<div>'+d+'</div>').join(''):'<small>Изменений пока нет</small>'
+}
+function saveTagEdit(i){
+ const t=$('#edTitle').value.trim(),a=$('#edArtist').value.trim(),al=$('#edAlbum').value.trim()
+ if(!t)return msg('Название не может быть пустым')
+ closeModal()
+ if(live&&typeof AudioLibrary!=='undefined'&&AudioLibrary.editTrack){
+  AudioLibrary.editTrack(songs[i][3],t,a||'Неизвестен',al||'Разобрать')
+ }else msg('Доступно только на телефоне')
+}
+function confirmDeleteTrack(i){
+ let el=$('#sheet')
+ if(!el&&typeof document!=='undefined'&&document.createElement){el=document.createElement('div');el.id='sheet';document.body.appendChild(el)}
+ if(!el)return
+ el.innerHTML='<div class="sheetBack" onclick="closeModal()"><div class="sheet" onclick="event.stopPropagation()">'
+  +'<h2>Удалить трек с устройства?</h2>'
+  +'<p>Файл <b>'+songs[i][0]+'</b> ('+artist(i)+') будет удалён безвозвратно. Android запросит подтверждение.</p>'
+  +'<div class="sheetBtns">'+btn('execDeleteTrack('+i+')','Удалить','chip dangerBtn')+btn('closeModal()','Отмена','chip')+'</div>'
+  +'</div></div>'
+}
+function execDeleteTrack(i){
+ closeModal()
+ if(live&&typeof AudioLibrary!=='undefined'&&AudioLibrary.deleteTrack){
+  if(i===cur&&playing){playing=false;started=false}
+  AudioLibrary.deleteTrack(songs[i][3])
+ }else msg('Доступно только на телефоне')
+}
+function closeModal(){const el=$('#sheet');if(el)el.innerHTML=''}
+function onTrackUpdated(id){msg('Теги обновлены');if(typeof onLibraryChanged==='function')onLibraryChanged()}
+function onTrackDeleted(id){msg('Трек удалён');if(typeof onLibraryChanged==='function')onLibraryChanged()}
+if(page===6)s+=btn('AudioLibrary.pin()','Добавить виджет на рабочий стол '+icon('plus'),'row')+btn('toggleEditorMode()','Режим редактора треков: '+(editorMode?'вкл':'выкл'),'row')+line('Настройки волны',5)+'<h1>Источники</h1><p>Пока это макет. Доступность бесплатного прослушивания зависит от сервиса.</p>'+['На телефоне',...sources].map(t=>btn('msg(\'Подключение пока недоступно\')','<b class="grow">'+t+'</b><small>Демо</small>'+icon('plus'),'row')).join('')
 if(page===7)s+=queue.map((i,j)=>'<div class="row">'+songRow(i)+(j?btn('up('+j+')','↑ Выше'):'')+'</div>').join('')
 if(page===8)s+='<h1>По ссылке</h1><input type="search" placeholder="Ссылка на трек или альбом">'+btn('msg(\'Загрузка пока недоступна\')','Добавить','chip on')+'<p>Демо · Ссылки никуда не отправляются</p>'
 if(page>=10)s+=release(page-10)

@@ -119,6 +119,82 @@ public class Player extends WebViewClient {
  }
  @JavascriptInterface public void pause(boolean stop){m.runOnUiThread(()->{if(stop||!focusMusic()){silence();return;}want=true;if(ready)mp.start();refresh();});}
  @JavascriptInterface public void seek(int ms){m.runOnUiThread(()->{if(ready){last=ms;mp.seekTo(ms);h.postDelayed(this::refresh,250);}});}
+ long pendingEditId=-1,pendingDeleteId=-1;
+ String pendingTitle="",pendingArtist="",pendingAlbum="";
+ @JavascriptInterface public void editTrack(long id,String title,String artist,String album){
+  if(!ids.contains(id))return;
+  pendingEditId=id;pendingTitle=title;pendingArtist=artist;pendingAlbum=album;
+  m.runOnUiThread(()->applyEdit(false));
+ }
+ void applyEdit(boolean afterGrant){
+  long id=pendingEditId;if(id<0)return;
+  Uri uri=ContentUris.withAppendedId(base,id);
+  ContentValues cv=new ContentValues();
+  cv.put(MediaStore.Audio.Media.TITLE,pendingTitle);
+  cv.put(MediaStore.Audio.Media.ARTIST,pendingArtist);
+  cv.put(MediaStore.Audio.Media.ALBUM,pendingAlbum);
+  try{
+   int rows=m.getContentResolver().update(uri,cv,null,null);
+   if(rows>0){
+    pendingEditId=-1;
+    event("if(typeof onTrackUpdated==='function')onTrackUpdated("+id+")");
+    return;
+   }
+  }catch(SecurityException se){
+   if(!afterGrant){
+    try{
+     if(android.os.Build.VERSION.SDK_INT>=30){
+      android.app.PendingIntent pi=MediaStore.createWriteRequest(m.getContentResolver(),Collections.singletonList(uri));
+      m.startIntentSenderForResult(pi.getIntentSender(),83,null,0,0,0);
+      return;
+     }else if(android.os.Build.VERSION.SDK_INT==29&&se instanceof android.app.RecoverableSecurityException){
+      m.startIntentSenderForResult(((android.app.RecoverableSecurityException)se).getUserAction().getActionIntent().getIntentSender(),83,null,0,0,0);
+      return;
+     }
+    }catch(Exception ignored){}
+   }
+  }catch(Exception ignored){}
+  pendingEditId=-1;
+  event("msg('Не удалось изменить теги')");
+ }
+ void onWriteResult(boolean ok){
+  if(ok&&pendingEditId>=0)applyEdit(true);
+  else{pendingEditId=-1;event("msg('Изменение отменено')");}
+ }
+ @JavascriptInterface public void deleteTrack(long id){
+  if(!ids.contains(id))return;
+  pendingDeleteId=id;
+  m.runOnUiThread(()->{
+   Uri uri=ContentUris.withAppendedId(base,id);
+   try{
+    if(android.os.Build.VERSION.SDK_INT>=30){
+     android.app.PendingIntent pi=MediaStore.createDeleteRequest(m.getContentResolver(),Collections.singletonList(uri));
+     m.startIntentSenderForResult(pi.getIntentSender(),84,null,0,0,0);
+     return;
+    }
+    int rows=m.getContentResolver().delete(uri,null,null);
+    if(rows>0){onDeleteResult(true);return;}
+   }catch(SecurityException se){
+    try{
+     if(android.os.Build.VERSION.SDK_INT==29&&se instanceof android.app.RecoverableSecurityException){
+      m.startIntentSenderForResult(((android.app.RecoverableSecurityException)se).getUserAction().getActionIntent().getIntentSender(),84,null,0,0,0);
+      return;
+     }
+    }catch(Exception ignored){}
+   }catch(Exception ignored){}
+   onDeleteResult(false);
+  });
+ }
+ void onDeleteResult(boolean ok){
+  long id=pendingDeleteId;pendingDeleteId=-1;
+  if(ok&&id>=0){
+   if(selected==id)close();
+   ids.remove(id);
+   event("if(typeof onTrackDeleted==='function')onTrackDeleted("+id+")");
+  }else{
+   event("msg('Удаление отменено')");
+  }
+ }
  final android.os.Handler h=new android.os.Handler(android.os.Looper.getMainLooper());
  final Runnable poll=new Runnable(){public void run(){
  if(ready&&mp!=null&&mp.isPlaying()){int pos=mp.getCurrentPosition();if(pos/1000!=last/1000)Widget.progress(m,pos,length);record(pos);event("positionAt("+selected+","+pos+","+length+")");}

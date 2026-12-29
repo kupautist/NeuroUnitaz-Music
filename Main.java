@@ -10,6 +10,8 @@ public class Main extends android.app.Activity {
    photo.onReceiveValue(uri!=null&&"content".equals(uri.getScheme())?new android.net.Uri[]{uri}:null);
    photo=null;
   }
+  if(request==83&&player!=null)player.onWriteResult(result==RESULT_OK);
+  if(request==84&&player!=null)player.onDeleteResult(result==RESULT_OK);
  }
  Player player;
  String perm=android.os.Build.VERSION.SDK_INT>=33?"android.permission.READ_MEDIA_AUDIO":"android.permission.READ_EXTERNAL_STORAGE";
