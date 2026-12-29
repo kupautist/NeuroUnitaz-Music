@@ -23,3 +23,8 @@ catalog/
 /__pycache__/
 /clips/
 /wave-gifs/
+
+downloader/dist/
+downloader/build/
+downloader/downloads/
+downloader/*.spec
