@@ -87,7 +87,12 @@ public class Player extends WebViewClient {
  return list.toString();
  }
  void event(String s){m.w.evaluateJavascript(s,null);}
- void release(){ready=false;if(mp!=null){mp.release();mp=null;}}
+ void release(){
+  ready=false;
+  if(eq!=null){try{eq.release();}catch(Exception ignored){}eq=null;}
+  if(loud!=null){try{loud.release();}catch(Exception ignored){}loud=null;}
+  if(mp!=null){mp.release();mp=null;}
+ }
  String title="",artist="";
  void close(){abandon();
   release();
@@ -105,7 +110,7 @@ public class Player extends WebViewClient {
  p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
  p.setDataSource(m,ContentUris.withAppendedId(base,id));
  p.setOnErrorListener((x,a,b)->{if(mp==x)fail();return true;});
- p.setOnPreparedListener(x->{if(mp==x){length=x.getDuration();ready=true;if(want)x.start();refresh();}});
+ p.setOnPreparedListener(x->{if(mp==x){length=x.getDuration();ready=true;attachFx(x.getAudioSessionId());if(want)x.start();refresh();}});
  p.setOnCompletionListener(x->{if(mp==x){record(x.getDuration());ready=false;event("ended("+id+")");}});
  p.prepareAsync();
  }catch(Exception e){fail();}
@@ -119,9 +124,126 @@ public class Player extends WebViewClient {
  }
  @JavascriptInterface public void pause(boolean stop){m.runOnUiThread(()->{if(stop||!focusMusic()){silence();return;}want=true;if(ready)mp.start();refresh();});}
  @JavascriptInterface public void seek(int ms){m.runOnUiThread(()->{if(ready){last=ms;mp.seekTo(ms);h.postDelayed(this::refresh,250);}});}
+ android.media.audiofx.Equalizer eq;
+ android.media.audiofx.LoudnessEnhancer loud;
+ boolean eqEnabled,loudEnabled;
+ int[] eqLevels;
+ int loudGainMb=400,crossfadeSec=0;
+ void attachFx(int sessionId){
+  try{
+   eq=new android.media.audiofx.Equalizer(0,sessionId);
+   short bands=eq.getNumberOfBands();
+   if(eqLevels==null||eqLevels.length!=bands){
+    eqLevels=new int[bands];
+    for(short i=0;i<bands;i++)eqLevels[i]=eq.getBandLevel(i);
+   }else{
+    for(short i=0;i<bands;i++)eq.setBandLevel(i,(short)eqLevels[i]);
+   }
+   eq.setEnabled(eqEnabled);
+  }catch(Exception ignored){eq=null;}
+  try{
+   loud=new android.media.audiofx.LoudnessEnhancer(sessionId);
+   loud.setTargetGain(loudGainMb);
+   loud.setEnabled(loudEnabled);
+  }catch(Exception ignored){loud=null;}
+ }
+ @JavascriptInterface public void setThemeColor(int color,boolean lightIcons){
+  m.runOnUiThread(()->{
+   m.getWindow().setStatusBarColor(color);
+   android.view.View v=m.getWindow().getDecorView();
+   int vis=v.getSystemUiVisibility();
+   v.setSystemUiVisibility(lightIcons?(vis|8192):(vis&~8192));
+  });
+ }
+ @JavascriptInterface public String getEq(){
+  try{
+   JSONObject o=new JSONObject();
+   o.put("eqEnabled",eqEnabled);
+   o.put("loudEnabled",loudEnabled);
+   o.put("loudGainMb",loudGainMb);
+   o.put("crossfadeSec",crossfadeSec);
+   if(eq!=null){
+    short bands=eq.getNumberOfBands();
+    short[] range=eq.getBandLevelRange();
+    o.put("supported",true);o.put("min",range[0]);o.put("max",range[1]);
+    JSONArray freqs=new JSONArray(),lvls=new JSONArray();
+    for(short i=0;i<bands;i++){freqs.put(eq.getCenterFreq(i)/1000);lvls.put(eqLevels!=null&&i<eqLevels.length?eqLevels[i]:eq.getBandLevel(i));}
+    o.put("freqs",freqs);o.put("levels",lvls);
+   }else o.put("supported",false);
+   return o.toString();
+  }catch(Exception e){return "{\"supported\":false}";}
+ }
+ @JavascriptInterface public void setEq(boolean enabled,String levelsJson){
+  eqEnabled=enabled;
+  try{
+   JSONArray a=new JSONArray(levelsJson);
+   eqLevels=new int[a.length()];
+   for(int i=0;i<a.length();i++)eqLevels[i]=a.getInt(i);
+  }catch(Exception ignored){}
+  m.runOnUiThread(()->{
+   if(eq!=null)try{
+    if(eqLevels!=null)for(short i=0;i<Math.min(eqLevels.length,eq.getNumberOfBands());i++)eq.setBandLevel(i,(short)eqLevels[i]);
+    eq.setEnabled(eqEnabled);
+   }catch(Exception ignored){}
+  });
+ }
+ @JavascriptInterface public void setLoudness(boolean enabled,int gainMb){
+  loudEnabled=enabled;loudGainMb=gainMb;
+  m.runOnUiThread(()->{
+   if(loud!=null)try{loud.setTargetGain(gainMb);loud.setEnabled(enabled);}catch(Exception ignored){}
+  });
+ }
+ @JavascriptInterface public void setCrossfade(int sec){crossfadeSec=Math.max(0,Math.min(8,sec));}
+ @JavascriptInterface public String getLyrics(long id){
+  if(!ids.contains(id))return "";
+  Uri uri=ContentUris.withAppendedId(base,id);
+  try(Cursor c=m.getContentResolver().query(uri,new String[]{"_data"},null,null,null)){
+   if(c!=null&&c.moveToFirst()){
+    String p=c.getString(0);
+    if(p!=null){
+     File lrc=new File(p.replaceAll("\\.[^.]+$",".lrc"));
+     if(lrc.exists()&&lrc.canRead()){
+      byte[] raw=java.nio.file.Files.readAllBytes(lrc.toPath());
+      return new String(raw,"UTF-8").replaceAll("\\[\\d{1,2}:\\d{2}(?:\\.\\d{1,3})?\\]","").trim();
+     }
+    }
+   }
+  }catch(Exception ignored){}
+  try(InputStream is=m.getContentResolver().openInputStream(uri)){
+   if(is!=null){
+    byte[] head=new byte[262144];
+    int n=is.read(head);
+    if(n>10&&head[0]=='I'&&head[1]=='D'&&head[2]=='3'){
+     int ver=head[3]&0xFF;
+     for(int i=10;i<n-12;i++){
+      if(head[i]=='U'&&head[i+1]=='S'&&head[i+2]=='L'&&head[i+3]=='T'){
+       int sz=ver>=4?((head[i+4]&0x7F)<<21)|((head[i+5]&0x7F)<<14)|((head[i+6]&0x7F)<<7)|(head[i+7]&0x7F):((head[i+4]&0xFF)<<24)|((head[i+5]&0xFF)<<16)|((head[i+6]&0xFF)<<8)|(head[i+7]&0xFF);
+       if(sz>4&&i+10+sz<=n){
+        int enc=head[i+10]&0xFF;
+        String cs=enc==1||enc==2?"UTF-16":enc==3?"UTF-8":"ISO-8859-1";
+        int start=i+14;
+        while(start<i+10+sz&&head[start]!=0)start++;
+        start+=(enc==1||enc==2)?2:1;
+        if(start<i+10+sz)return new String(head,start,(i+10+sz)-start,cs).replace("\0","").trim();
+       }
+      }
+     }
+    }
+   }
+  }catch(Exception ignored){}
+  return "";
+ }
  final android.os.Handler h=new android.os.Handler(android.os.Looper.getMainLooper());
  final Runnable poll=new Runnable(){public void run(){
- if(ready&&mp!=null&&mp.isPlaying()){int pos=mp.getCurrentPosition();if(pos/1000!=last/1000)Widget.progress(m,pos,length);record(pos);event("positionAt("+selected+","+pos+","+length+")");}
+ if(ready&&mp!=null&&mp.isPlaying()){
+  int pos=mp.getCurrentPosition();
+  if(crossfadeSec>0&&length>crossfadeSec*2000){
+   float fade=crossfadeSec*1000f;
+   float v=Math.min(1f,Math.min(pos/fade,(length-pos)/fade));
+   mp.setVolume(Math.max(0.05f,v),Math.max(0.05f,v));
+  }
+  if(pos/1000!=last/1000)Widget.progress(m,pos,length);record(pos);event("positionAt("+selected+","+pos+","+length+")");
+ }
  h.postDelayed(this,750);
  }};
 }

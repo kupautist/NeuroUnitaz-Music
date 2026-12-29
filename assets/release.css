@@ -93,3 +93,9 @@ nav button{flex-direction:column;gap:3px;font-size:12px;padding:9px 0 0}
 .nickname{max-width:100%}
 #nick{background:white;border-radius:10px;padding:12px;margin-bottom:8px;font-size:17px}
 .removePic{display:block;color:#666;margin-top:12px}
+.colorGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0}
+.colorPick{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:12px;background:var(--chip);font-size:13px}
+.colorPick input[type=color]{width:28px;height:28px;border:0;padding:0;background:none;flex:none}
+.eqBand{display:flex;align-items:center;gap:10px;margin:8px 0}
+.eqBand span{width:64px;font-size:12px;font-family:monospace}
+.lyricsBox{margin:14px 0;padding:14px;border-radius:14px;background:var(--chip);white-space:pre-wrap;line-height:1.65;max-height:40vh;overflow:auto;font-size:14px}

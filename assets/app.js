@@ -30,7 +30,91 @@ function waveToggle(){
  waveActive=true
  shufflePlay()
 }
-let query='',sortBy=localStorage.sortBy||'plays',repeat=0,baseQueue=null
+let query='',sortBy=localStorage.sortBy||'plays',repeat=0,baseQueue=null,sleepEndAt=0,sleepOnEnd=false,showLyrics=false,lyricsCache='',lyricsId=-1,crossfadeSec=Number(localStorage.crossfade8||0)
+const themePresets={
+ light:{name:'Светлая',bg:'#f6f5f2',fg:'#111111',accent:'#111111',light:true},
+ dark:{name:'Тёмная',bg:'#0d1011',fg:'#fafafa',accent:'#ffffff',light:false},
+ pinkgreen:{name:'Розово-зелёный',bg:'#1b0e16',fg:'#ffd6eb',accent:'#39e58c',light:false},
+ neon:{name:'Неон',bg:'#0b0c1a',fg:'#e8ecff',accent:'#00f5d4',light:false},
+ ocean:{name:'Океан',bg:'#0a192f',fg:'#e6f1ff',accent:'#64ffda',light:false}
+}
+function isLightHex(hex){
+ const n=parseInt(hex.slice(1),16)
+ const r=(n>>16)&255,g=(n>>8)&255,b=n&255
+ return (r*299+g*587+b*114)/1000>145
+}
+function applyTheme(){
+ let cfg=themePresets.light
+ try{if(localStorage.theme8)cfg=Object.assign({},cfg,JSON.parse(localStorage.theme8))}catch(e){}
+ if(typeof document!=='undefined'&&document.documentElement&&document.documentElement.style){
+  const s=document.documentElement.style
+  const light=isLightHex(cfg.bg)
+  s.setProperty('--bg',cfg.bg)
+  s.setProperty('--fg',cfg.fg)
+  s.setProperty('--accent',cfg.accent)
+  s.setProperty('--accent-fg',isLightHex(cfg.accent)?'#111111':'#ffffff')
+  s.setProperty('--muted',light?'#70706d':'#a7adb0')
+  s.setProperty('--chip',light?'#e8e7e4':'#ffffff1a')
+  s.setProperty('--mini-bg',light?'#121212':'#1b1e20')
+  s.setProperty('--mini-fg','#ffffff')
+  if(live&&typeof AudioLibrary!=='undefined'&&AudioLibrary.setThemeColor){
+   AudioLibrary.setThemeColor(parseInt('ff'+cfg.bg.slice(1),16)|0,light)
+  }
+ }
+}
+function setPreset(key){
+ const p=themePresets[key];if(!p)return
+ localStorage.theme8=JSON.stringify({bg:p.bg,fg:p.fg,accent:p.accent})
+ applyTheme();draw()
+}
+function setCustomColor(prop,val){
+ let cfg={bg:'#f6f5f2',fg:'#111111',accent:'#111111'}
+ try{if(localStorage.theme8)cfg=Object.assign(cfg,JSON.parse(localStorage.theme8))}catch(e){}
+ cfg[prop]=val
+ localStorage.theme8=JSON.stringify(cfg)
+ applyTheme()
+}
+function setSleepTimer(mins){
+ if(mins==='end'){sleepOnEnd=true;sleepEndAt=0;msg('Пауза в конце трека')}
+ else if(mins>0){sleepOnEnd=false;sleepEndAt=Date.now()+mins*60000;msg('Таймер сна: '+mins+' мин')}
+ else{sleepOnEnd=false;sleepEndAt=0;msg('Таймер сна выключен')}
+ draw()
+}
+function sleepLabel(){
+ if(sleepOnEnd)return 'В конце трека'
+ if(sleepEndAt>Date.now())return Math.max(1,Math.ceil((sleepEndAt-Date.now())/60000))+' мин'
+ return 'Выкл'
+}
+function toggleLyrics(){
+ showLyrics=!showLyrics
+ if(showLyrics&&live&&typeof AudioLibrary!=='undefined'&&AudioLibrary.getLyrics&&songs[cur][3]!==lyricsId){
+  lyricsId=songs[cur][3]
+  lyricsCache=AudioLibrary.getLyrics(lyricsId)||'Текст песни не найден (добавьте .lrc или тег USLT).'
+ }else if(!live&&showLyrics){lyricsCache='Текст доступен для локальных треков на телефоне.'}
+ draw()
+}
+function setEqEnabled(on){
+ localStorage.eqOn=on?'1':'0'
+ if(live&&AudioLibrary.setEq)AudioLibrary.setEq(on,localStorage.eqLevels||'[]')
+ draw()
+}
+function setEqBand(idx,val){
+ let lvls=[]
+ try{lvls=JSON.parse(localStorage.eqLevels||'[]')}catch(e){}
+ lvls[idx]=Number(val)
+ localStorage.eqLevels=JSON.stringify(lvls)
+ if(live&&AudioLibrary.setEq)AudioLibrary.setEq(localStorage.eqOn==='1',localStorage.eqLevels)
+}
+function setLoud(on,gain){
+ localStorage.loudOn=on?'1':'0'
+ if(gain!==undefined)localStorage.loudGain=String(gain)
+ if(live&&AudioLibrary.setLoudness)AudioLibrary.setLoudness(on,Number(localStorage.loudGain||400))
+ draw()
+}
+function setCrossfadeSec(val){
+ crossfadeSec=Number(val);localStorage.crossfade8=String(crossfadeSec)
+ if(live&&AudioLibrary.setCrossfade)AudioLibrary.setCrossfade(crossfadeSec)
+}
 function waveBody(){if(waveActive)go(5);else waveToggle()}
 function score(a){return tracks[a].reduce((n,i)=>n+songs[i][2],0)}
 function sortedAlbums(by='plays'){
@@ -62,7 +146,7 @@ let page=0,stack=[],cur=0,playing=false,sec=0,likes=JSON.parse(localStorage.like
 if(live)likes=all.filter(i=>localStorage['like'+songs[i][3]]==='yes')
 function duration(){return songs[cur][5]||192}
 function failed(){waveActive=false;playing=started=false;draw();msg('Не удалось открыть аудио')}
-function ended(id){if(id===songs[cur][3]){if(repeat===2)startCurrent();else step(1)}}
+function ended(id){if(id===songs[cur][3]){if(sleepOnEnd){sleepOnEnd=false;playing=false;draw();msg('Таймер сна сработал');return}if(repeat===2)startCurrent();else step(1)}}
 function credit(id){let s=songs.find(t=>t[3]===id);if(s){localStorage['plays'+id]=++s[2];log8.unshift([id,startAt||Date.now(),s[0],artist(songs.indexOf(s))]);localStorage.log8=JSON.stringify(log8);if([0,1,2].includes(page))draw()}}
 function positionAt(id,pos,len){if(id===songs[cur][3]){songs[cur][5]=Math.floor(len/1000);sec=Math.floor(pos/1000);tick()}}
 function begin(){if(live){startAt=Date.now();localStorage.lastSong=songs[cur][3];started=true;AudioLibrary.start(songs[cur][3],live?String(files[cur][1]):songs[cur][0],artist(cur).replaceAll('&amp;','&'))}}
@@ -305,9 +389,23 @@ if(page===2)s+='<h1>Мой топ</h1><p>За всё время · '+(live?'С �
 if(page===3){
 s+=line('Медиатека',8)+'<input id="query" type="search" placeholder="Поиск по медиатеке" oninput="findTracks(this.value)"><div class="strip">'+['Треки','Альбомы','Артисты','Любимые','Плейлисты'].map((t,i)=>btn('mode='+i+';draw()',t,'chip '+(i===mode?'on':''))).join('')+'</div><br><div id="hits">'+results()+'</div>'+line('Добавить по ссылке',8)}
 
-if(page===4)s+=img(a,'big')+'<div class="line">'+btn('go('+(10+a)+')','<h2>'+songs[cur][0]+'</h2><small>'+links(credits[cur])+'</small>')+btn('like()',icon('heart',likes.includes(cur)))+'</div><input id="seek" type="range" max="'+duration()+'" value="'+sec+'" oninput="sec=+this.value;tick()" onchange="if(live)AudioLibrary.seek(sec*1000)"><div class="line" style="margin:0"><small id="time">'+clock(sec)+'</small><small>'+clock(duration())+'</small></div><div class="controls">'+btn('shuffle()',icon('shuffle'),baseQueue?'enabled':'muted')+btn('step(-1)',icon('prev'))+btn('toggle()',play,'circle')+btn('step(1)',icon('next'))+btn('cycle()',icon('repeat')+(repeat===2?'¹':''),repeat?'enabled':'muted')+'</div>'+more(8,cur,'Добавить в плейлист')+line('Очередь',7)+'<p>'+(live?'На телефоне':'Демо без звука')+'</p>'
+if(page===4)s+=img(a,'big')+'<div class="line">'+btn('go('+(10+a)+')','<h2>'+songs[cur][0]+'</h2><small>'+links(credits[cur])+'</small>')+btn('like()',icon('heart',likes.includes(cur)))+'</div><input id="seek" type="range" max="'+duration()+'" value="'+sec+'" oninput="sec=+this.value;tick()" onchange="if(live)AudioLibrary.seek(sec*1000)"><div class="line" style="margin:0"><small id="time">'+clock(sec)+'</small><small>'+clock(duration())+'</small></div><div class="controls">'+btn('shuffle()',icon('shuffle'),baseQueue?'enabled':'muted')+btn('step(-1)',icon('prev'))+btn('toggle()',play,'circle')+btn('step(1)',icon('next'))+btn('cycle()',icon('repeat')+(repeat===2?'¹':''),repeat?'enabled':'muted')+'</div><div class="strip">'+btn('toggleLyrics()','Текст',showLyrics?'chip on':'chip')+btn('go(6)','Таймер: '+sleepLabel(),'chip')+btn('go(7)','Очередь','chip')+'</div>'+(showLyrics?'<div class="lyricsBox">'+esc(lyricsCache)+'</div>':'')+more(8,cur,'Добавить в плейлист')+line('Очередь',7)+'<p>'+(live?'На телефоне':'Демо без звука')+'</p>'
 if(page===5)s+=line('Новая музыка')+'<input type="range" value="'+novel+'" oninput="localStorage.novel=novel=this.value;this.nextSibling.textContent=novel+\' %\'"><small>'+novel+' %</small><p>Сейчас треки перемешиваются случайно. Подборки появятся после подключения источников.</p>'+line('Дальше',7)+rows(queue.slice(queue.indexOf(cur)+1).concat(queue.slice(0,queue.indexOf(cur))).slice(0,4))
-if(page===6)s+=btn('AudioLibrary.pin()','Добавить виджет на рабочий стол '+icon('plus'),'row')+line('Настройки волны',5)+'<h1>Источники</h1><p>Пока это макет. Доступность бесплатного прослушивания зависит от сервиса.</p>'+['На телефоне',...sources].map(t=>btn('msg(\'Подключение пока недоступно\')','<b class="grow">'+t+'</b><small>Демо</small>'+icon('plus'),'row')).join('')
+if(page===6){
+ let cfg={bg:'#f6f5f2',fg:'#111111',accent:'#111111'}
+ try{if(localStorage.theme8)cfg=Object.assign(cfg,JSON.parse(localStorage.theme8))}catch(e){}
+ const eqInfo=live&&AudioLibrary.getEq?JSON.parse(AudioLibrary.getEq()):{supported:false}
+ s+=btn('AudioLibrary.pin()','Добавить виджет на рабочий стол '+icon('plus'),'row')
+  +line('Оформление')+'<div class="strip">'+Object.entries(themePresets).map(([k,p])=>btn('setPreset(\''+k+'\')',p.name,'chip '+(cfg.bg===p.bg&&cfg.accent===p.accent?'on':''))).join('')+'</div>'
+  +'<div class="colorGrid"><label class="colorPick"><input type="color" value="'+cfg.bg+'" oninput="setCustomColor(\'bg\',this.value)">Фон</label><label class="colorPick"><input type="color" value="'+cfg.fg+'" oninput="setCustomColor(\'fg\',this.value)">Текст</label><label class="colorPick"><input type="color" value="'+cfg.accent+'" oninput="setCustomColor(\'accent\',this.value)">Акцент</label></div>'
+  +line('Таймер сна')+'<p>Статус: '+sleepLabel()+'</p><div class="strip">'+[[0,'Выкл'],[15,'15 м'],[30,'30 м'],[45,'45 м'],[60,'60 м'],['end','Конец трека']].map(([v,lbl])=>btn('setSleepTimer('+JSON.stringify(v)+')',lbl,'chip')).join('')+'</div>'
+  +line('Звук и эффекты')
+  +'<p>Плавный переход (crossfade): <b>'+crossfadeSec+' сек</b></p><input type="range" min="0" max="8" value="'+crossfadeSec+'" oninput="setCrossfadeSec(this.value);this.previousSibling.firstElementChild.textContent=this.value+\' сек\'">'
+  +btn('setLoud('+(localStorage.loudOn!=='1')+')','Нормализация громкости: '+(localStorage.loudOn==='1'?'вкл':'выкл'),'row')
+  +(eqInfo.supported?(btn('setEqEnabled('+(localStorage.eqOn!=='1')+')','Эквалайзер: '+(localStorage.eqOn==='1'?'вкл':'выкл'),'row')
+   +(localStorage.eqOn==='1'?eqInfo.freqs.map((f,idx)=>'<div class="eqBand"><span>'+f+' Hz</span><input type="range" min="'+eqInfo.min+'" max="'+eqInfo.max+'" value="'+eqInfo.levels[idx]+'" oninput="setEqBand('+idx+',this.value)"></div>').join(''):'')):'<p>Эквалайзер станет доступен после запуска трека на устройстве.</p>')
+  +line('Настройки волны',5)+'<h1>Источники</h1><p>Пока это макет. Доступность бесплатного прослушивания зависит от сервиса.</p>'+['На телефоне',...sources].map(t=>btn('msg(\'Подключение пока недоступно\')','<b class="grow">'+t+'</b><small>Демо</small>'+icon('plus'),'row')).join('')
+}
 if(page===7)s+=queue.map((i,j)=>'<div class="row">'+songRow(i)+(j?btn('up('+j+')','↑ Выше'):'')+'</div>').join('')
 if(page===8)s+='<h1>По ссылке</h1><input type="search" placeholder="Ссылка на трек или альбом">'+btn('msg(\'Загрузка пока недоступна\')','Добавить','chip on')+'<p>Демо · Ссылки никуда не отправляются</p>'
 if(page>=10)s+=release(page-10)
@@ -325,7 +423,16 @@ function shufflePlay(){
 }
 function up(j){baseQueue=null;queue.splice(j-1,0,queue.splice(j,1)[0]);draw()}
 function tick(){if($('#seek')){$('#seek').value=sec;$('#time').textContent=clock(sec)}}
-setInterval(()=>{if(!live&&playing){if(++sec>=192)step(1);tick()}},1000)
+setInterval(()=>{
+ if(!live&&playing){if(++sec>=192)step(1);tick()}
+ if(sleepEndAt&&Date.now()>=sleepEndAt){sleepEndAt=0;if(playing)toggle();msg('Таймер сна сработал')}
+},1000)
+applyTheme()
+if(live&&typeof AudioLibrary!=='undefined'){
+ if(AudioLibrary.setCrossfade&&crossfadeSec)AudioLibrary.setCrossfade(crossfadeSec)
+ if(AudioLibrary.setEq&&localStorage.eqOn==='1')AudioLibrary.setEq(true,localStorage.eqLevels||'[]')
+ if(AudioLibrary.setLoudness&&localStorage.loudOn==='1')AudioLibrary.setLoudness(true,Number(localStorage.loudGain||400))
+}
 draw()
 
 
