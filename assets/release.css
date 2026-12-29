@@ -1,0 +1,95 @@
+.dark{background:#0d1011;color:#fafafa;min-height:100vh}
+.dark footer{background:#0d1011;box-shadow:none}
+.dark nav button,.dark small,.dark p,.dark .num{color:#acb1b2}
+.dark nav .active{color:white}
+.dark .mini{background:#1b1e20}
+.dark header{display:none}
+.artwork{margin:-14px -19px 0;position:relative;background:#242729}
+.artwork img{width:100%;height:auto;aspect-ratio:1;border-radius:0}
+.artwork:after{content:'';position:absolute;inset:0;background:linear-gradient(#0005,transparent 25%,transparent 48%,#0d1011)}
+.artwork button{position:absolute;z-index:1;top:18px;left:15px;background:#0006;color:white;width:42px;height:42px;border-radius:50%;text-align:center}
+.dark h1{position:relative;margin:-36px 0 12px;font-size:30px;font-weight:500;letter-spacing:-.7px;overflow-wrap:anywhere}
+.dark .line{margin:8px 0 14px}
+.dark p{margin:4px 0}
+.dark .row{padding:11px 0}
+.dark .row b{font-weight:500;font-size:16px}
+.dark .row small,main .row small{white-space:normal;line-height:1.55;overflow-wrap:anywhere}
+.link{display:inline-block;padding:2px 0}
+.link:active{text-decoration:underline}
+.person img{border-radius:50%}
+.person{border-bottom:1px solid #0001}
+.dark .person{border:0}
+.dark .album small{color:#ccc}
+.dark .num{font:14px Roboto,Arial;font-variant-numeric:tabular-nums}
+.dark .current{border-left:2px solid white;padding-left:9px}
+.profile h1{font-size:36px;font-weight:800}
+.profile .artwork img{aspect-ratio:1.35}
+.dark .artwork img{min-height:220px}
+.hero{position:relative;isolation:isolate;overflow:hidden;background:#202021}
+.hero canvas,.hero:before{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;z-index:-2}
+.hero:before{content:'';background:linear-gradient(0deg,#000e,transparent 85%);z-index:-1}
+.hero{padding:0;position:relative}
+.waveBody{width:100%;height:100%;padding:18px;display:flex;flex-direction:column;justify-content:flex-end;color:white}
+.hero .circle,.hero .adjust{position:absolute;right:18px;bottom:18px}
+.hero .adjust{top:14px;bottom:auto;color:white;width:44px;height:44px;text-align:center;background:#0007;border-radius:50%}
+@keyframes bounceWave{from{transform:scaleY(.28)}to{transform:scaleY(1.45)}}
+.moving .bars i{animation:bounceWave ease-in-out infinite alternate}
+.artistLabel{position:absolute;z-index:2;top:23px;left:67px;background:#000a;border-radius:20px;padding:8px 15px;font-weight:600}
+body{overflow-x:hidden}
+@media(prefers-reduced-motion:reduce){.moving .bars i{animation:none}}
+body.dark main,body.dark main button,body.dark main b,body.dark main h1,body.dark main h2,body.dark main .grow{color:#fafafa}
+body.dark main .circle{color:#111}
+.profile .artwork img{aspect-ratio:1/1;object-fit:contain;background:#151617}
+.profile .artwork{max-width:440px}
+.profile h1{margin-top:-18px}
+.person img{object-fit:contain;border-radius:12px}
+.enabled{background:#121212;color:white;border-radius:50%;width:40px}
+nav button{display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px}
+nav button svg{margin:0}
+main .strip .chip{flex:none}
+.profile .artwork img,.person img{object-fit:cover}
+.profile .artwork{margin-inline:auto;max-width:100%;margin-left:-19px;margin-right:-19px;max-width:none}
+.profile .artwork img{width:100%;aspect-ratio:1}
+.dark .artwork:after{display:none}
+.dark .artwork img{object-fit:contain;background:#111}
+.dark main{min-height:calc(100vh + min(100vw,620px));overflow-anchor:none}
+.caption{margin:0 -19px 12px;position:relative;overflow:hidden;padding:74px 19px 24px;isolation:isolate}
+.caption img,.caption:after{position:absolute;inset:0;height:100%;width:100%;object-fit:cover;object-position:50% 40%;border-radius:0;z-index:-2}
+.caption:after{content:'';background:linear-gradient(#0005,#0006 38%,#0d1011);z-index:-1}
+.dark .caption h1{margin:0;font-size:32px;font-weight:750;text-shadow:0 2px 6px #0008}
+.returnBtn{position:fixed;left:16px;top:14px;background:#111b;width:42px;height:42px;text-align:center;border-radius:50%;z-index:4}
+main{touch-action:pan-y pinch-zoom}
+main:has(.strip){touch-action:auto}
+.sleeve{position:relative;margin:-14px -19px 0}
+.dark .sleeve .artwork{position:sticky;top:0;margin:0}
+.dark .sleeve .artwork img{object-fit:cover}
+.sleeve .caption{margin:0 0 12px;background:linear-gradient(transparent,#0d1011);z-index:1}
+.sleeve .caption:after{background:linear-gradient(#0003,#0008 40%,#0d1011)}
+.sleeve .artwork{overflow:hidden}
+.sleeve .artwork img{display:block}
+.more{width:100%;margin:16px 0 8px;padding:8px 0}
+.star{width:44px;min-height:44px;text-align:center;font-size:23px}
+.sort{font-size:13px;margin:2px 0 14px}
+.sounding{position:relative}
+.sounding:before{content:'';position:absolute;left:-10px;height:40px;width:3px;border-radius:4px;background:currentColor}
+.meter{height:22px;width:21px;display:flex;align-items:center;gap:2px;flex-shrink:0}
+.meter i{background:currentColor;border-radius:2px;width:3px;height:14px;animation:bounceWave .42s ease-in-out infinite alternate}
+.meter i:nth-child(2){height:17px;animation-delay:-.32s}
+.meter i:nth-child(3){animation-duration:.25s}
+.meter i:nth-child(4){height:11px;animation-delay:-.15s}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 14px}
+.grid .album{width:100%;min-width:0}
+.grid .album img{width:100%;height:auto;aspect-ratio:1}
+.date{margin:18px 0 6px;font-size:14px;font-weight:600}
+nav button{flex-direction:column;gap:3px;font-size:12px;padding:9px 0 0}
+.row>.row{flex:1;min-width:0}
+.identity{display:flex;align-items:center;gap:18px;padding:12px 0 24px;border-bottom:1px solid #dad9d7}
+.avatar{position:relative;display:grid;place-items:center;flex:none;width:86px;height:86px;border-radius:50%;background:#151515;color:white}
+.avatar img{width:100%;height:100%;border-radius:50%;object-fit:cover}
+.avatar svg{width:38px;height:38px}
+.avatar span{position:absolute;bottom:0;right:0;width:26px;height:26px;line-height:20px;text-align:center;border-radius:50%;background:#fff;color:#111;font-size:21px;border:2px solid #eee}
+.avatar input{position:absolute;inset:0;opacity:0;width:100%;height:100%}
+.nickname strong{font-size:25px;letter-spacing:-.7px;overflow-wrap:anywhere}
+.nickname{max-width:100%}
+#nick{background:white;border-radius:10px;padding:12px;margin-bottom:8px;font-size:17px}
+.removePic{display:block;color:#666;margin-top:12px}
