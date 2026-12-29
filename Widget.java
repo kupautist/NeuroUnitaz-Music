@@ -14,7 +14,7 @@ public class Widget extends AppWidgetProvider {
   }else super.onReceive(c,intent);
  }
  static Bitmap backdrop(Bitmap art,boolean label){
-  int w=800,h=label?424:284;
+  int w=800,h=label?424:380;
   Bitmap result=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
   Canvas canvas=new Canvas(result);
   float scale=Math.max(w/(float)art.getWidth(),h/(float)art.getHeight());
