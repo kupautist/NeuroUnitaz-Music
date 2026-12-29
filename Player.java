@@ -17,24 +17,52 @@ public class Player extends WebViewClient {
  volatile boolean ready,want;
  volatile long selected;
  volatile int length;
+ volatile int pendingSeek;
  int played,last;
- boolean counted;
+ boolean counted,ducked,resumeOnGain;
  final AudioManager audio;
  final AudioFocusRequest focus;
  boolean focused;
+ final SharedPreferences playback;
+ final android.os.Handler h=new android.os.Handler(android.os.Looper.getMainLooper());
+ final Runnable libChanged=()->event("if(typeof onLibraryChanged==='function')onLibraryChanged()");
+ final android.database.ContentObserver libObserver=new android.database.ContentObserver(h){
+  public void onChange(boolean self){h.removeCallbacks(libChanged);h.postDelayed(libChanged,1500);}
+ };
  final BroadcastReceiver unplug=new BroadcastReceiver(){
-  public void onReceive(Context c,Intent intent){silence();}
+  public void onReceive(Context c,Intent intent){resumeOnGain=false;silence();}
  };
  Player(Main main){
   m=main;audio=m.getSystemService(AudioManager.class);
+  playback=m.getSharedPreferences("playback",0);
   focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
    .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-   .setOnAudioFocusChangeListener(change->{if(change<0)silence();}).build();
+   .setOnAudioFocusChangeListener(change->{
+    if(change==AudioManager.AUDIOFOCUS_GAIN){
+     if(ducked&&ready&&mp!=null){mp.setVolume(1f,1f);ducked=false;}
+     if(resumeOnGain){
+      resumeOnGain=false;want=true;
+      if(ready&&mp!=null)mp.start();
+      refresh();event("playing=true;draw()");
+     }
+    }else if(change==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT){
+     if(want&&ready&&mp!=null&&mp.isPlaying()){resumeOnGain=true;want=false;mp.pause();refresh();event("playing=false;draw()");}
+    }else if(change==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK){
+     if(ready&&mp!=null){mp.setVolume(0.25f,0.25f);ducked=true;}
+    }else if(change==AudioManager.AUDIOFOCUS_LOSS){
+     resumeOnGain=false;ducked=false;silence();
+    }
+   }).build();
   IntentFilter f=new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
   if(android.os.Build.VERSION.SDK_INT>=33)m.registerReceiver(unplug,f,Context.RECEIVER_EXPORTED);else m.registerReceiver(unplug,f);
+  try{m.getContentResolver().registerContentObserver(base,true,libObserver);}catch(Exception ignored){}
  }
  public void onPageFinished(WebView view,String url){m.widgetCommand();}
- void detach(){m.unregisterReceiver(unplug);}
+ void detach(){
+  m.unregisterReceiver(unplug);
+  try{m.getContentResolver().unregisterContentObserver(libObserver);}catch(Exception ignored){}
+  h.removeCallbacks(libChanged);
+ }
  void abandon(){if(focused)audio.abandonAudioFocusRequest(focus);focused=false;}
  boolean focusMusic(){return focused||(focused=audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED);}
  void silence(){
@@ -105,7 +133,7 @@ public class Player extends WebViewClient {
  p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
  p.setDataSource(m,ContentUris.withAppendedId(base,id));
  p.setOnErrorListener((x,a,b)->{if(mp==x)fail();return true;});
- p.setOnPreparedListener(x->{if(mp==x){length=x.getDuration();ready=true;if(want)x.start();refresh();}});
+ p.setOnPreparedListener(x->{if(mp==x){length=x.getDuration();ready=true;if(pendingSeek>0){int s=Math.min(pendingSeek,Math.max(0,length-500));x.seekTo(s);last=s;pendingSeek=0;}if(want)x.start();refresh();}});
  p.setOnCompletionListener(x->{if(mp==x){record(x.getDuration());ready=false;event("ended("+id+")");}});
  p.prepareAsync();
  }catch(Exception e){fail();}
@@ -117,9 +145,24 @@ public class Player extends WebViewClient {
  counted=true;event("credit("+selected+")");
  }
  }
- @JavascriptInterface public void pause(boolean stop){m.runOnUiThread(()->{if(stop||!focusMusic()){silence();return;}want=true;if(ready)mp.start();refresh();});}
+ @JavascriptInterface public void seekOnStart(int ms){pendingSeek=Math.max(0,ms);}
+ @JavascriptInterface public void saveState(long trackId,int posMs,int repeatMode,boolean shuffled,String queueJson){
+  playback.edit().putLong("trackId",trackId).putInt("posMs",posMs).putInt("repeatMode",repeatMode).putBoolean("shuffled",shuffled).putString("queueJson",queueJson).apply();
+ }
+ @JavascriptInterface public String loadState(){
+  if(!playback.contains("trackId"))return "";
+  try{
+   JSONObject o=new JSONObject();
+   o.put("trackId",playback.getLong("trackId",-1));
+   o.put("posMs",playback.getInt("posMs",0));
+   o.put("repeatMode",playback.getInt("repeatMode",0));
+   o.put("shuffled",playback.getBoolean("shuffled",false));
+   o.put("queueJson",playback.getString("queueJson","[]"));
+   return o.toString();
+  }catch(Exception e){return "";}
+ }
+ @JavascriptInterface public void pause(boolean stop){m.runOnUiThread(()->{resumeOnGain=false;if(stop||!focusMusic()){silence();return;}want=true;if(ready)mp.start();refresh();});}
  @JavascriptInterface public void seek(int ms){m.runOnUiThread(()->{if(ready){last=ms;mp.seekTo(ms);h.postDelayed(this::refresh,250);}});}
- final android.os.Handler h=new android.os.Handler(android.os.Looper.getMainLooper());
  final Runnable poll=new Runnable(){public void run(){
  if(ready&&mp!=null&&mp.isPlaying()){int pos=mp.getCurrentPosition();if(pos/1000!=last/1000)Widget.progress(m,pos,length);record(pos);event("positionAt("+selected+","+pos+","+length+")");}
  h.postDelayed(this,750);

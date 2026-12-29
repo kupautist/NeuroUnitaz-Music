@@ -3,26 +3,77 @@ home:'M3 10L12 3 21 10V21H15V14H9V21H3Z',search:'M18 10a8 8 0 1 1-16 0 8 8 0 1 1
 function icon(k,f=false){return '<svg viewBox="0 0 24 24" fill="'+(f||['play','pause','next','prev'].includes(k)?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[k]+'"/></svg>'}
 const albums=[['Заправка Кид 4','MAYOT','mayot-zapravka-4'],['Платина','Платина','platina-self'],['Money Counter Music','Scally Milano','scally-money-counter'],['Классика','Джон Гарик','john-garik-klassika'],['Sosa Muzik','Платина','platina-sosa-muzik']]
 const songs=[['Сладких снов',1,387],['НЕО',0,321],['Money Counter',2,283],['Эгоист',3,245],['Салам',4,212],['Памятник',3,175],['Заправка',0,140],['Слово Стоп',3,81],['Синие мигалки',3,65],['Допинг',3,53]]
-const files=typeof AudioLibrary==='undefined'?[]:JSON.parse(AudioLibrary.scan()),live=files.length>0
+let files=typeof AudioLibrary==='undefined'?[]:JSON.parse(AudioLibrary.scan()),live=files.length>0
 const esc=s=>String(s||'Без названия').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
-if(live){
- albums.length=songs.length=0
- const groups=new Map()
- for(const r of files){
-  if(!r[2]||r[2]==='<unknown>'||r[2].includes('Аудио доступно на vk.com')){
-   r[2]=r[6]='Неизвестен';r[3]='Разобрать';r[4]='unsorted'
+let all=[],people=[],byKey=new Map(),credits=[],owners=[],tracks=[],idMap=new Map(),permutation=[],personOrder=[]
+function splitNames(raw){
+ return String(raw||'').normalize('NFKC').replace(/[\[(]\s*(?:feat(?:uring)?|ft|фит)\.?\s+([^)\]]+)[)\]]/gi,';$1')
+ .split(/[,;、\x00]|\s+(?:feat(?:uring)?|ft|фит)\.?(?:\s+|$)|\s+[&+×/x]\s+/gi)
+ .map(n=>n.trim().replace(/\s+/g,' ')).filter(n=>n&&n!=='<unknown>')
+}
+function register(name){
+ name=name.replace(/^@(?=fortuna 812$)/i,"");let key=name.toLowerCase()
+ if(!byKey.has(key)){byKey.set(key,people.length);people.push({name:esc(name),ids:[],releases:[]})}
+ return byKey.get(key)
+}
+function rebuildLibrary(rawFiles){
+ files=rawFiles;live=files.length>0
+ if(live){
+  albums.length=songs.length=0
+  const groups=new Map()
+  for(const r of files){
+   if(!r[2]||r[2]==='<unknown>'||r[2].includes('Аудио доступно на vk.com')){
+    r[2]=r[6]='Неизвестен';r[3]='Разобрать';r[4]='unsorted'
+   }
+  }
+  for(let [id,t,artist,album,aid,ms,owner] of files){
+   if(!owner&&/^(Download|Music|Telegram_MP3|Browser|Telegram|<unknown>)$/i.test(album)){
+    aid='single'+id;album=t
+   }
+   if(!groups.has(aid)){groups.set(aid,albums.length);albums.push([esc(album),esc(artist),'neuro://covers.invalid/'+id,owner])}
+   songs.push([esc(t),groups.get(aid),Number(localStorage['plays'+id]||0),id,esc(artist),Math.max(1,Math.floor(ms/1000))])
   }
  }
-
- for(let [id,t,artist,album,aid,ms,owner] of files){
- if(!owner&&/^(Download|Music|Telegram_MP3|Browser|Telegram|<unknown>)$/i.test(album)){
- aid='single'+id;album=t
+ all=songs.map((_,i)=>i)
+ people=[];byKey=new Map();credits=[];owners=[];tracks=albums.map(()=>[])
+ for(let i of all){
+  let a=songs[i][1],names=splitNames(live?files[i][2]:albums[a][1])
+  tracks[a].push(i)
+  let match=String(live?files[i][1]:songs[i][0]).match(/(?:^|[\s(\[])(?:feat(?:uring)?|ft|фит)\.?\s+([^)\]]+)/i)
+  if(match&&names[0]!=="Неизвестен")names.push(...splitNames(match[1]))
+  if(!names.length)names=splitNames(albums[a][3])
+  if(!names.length)names=['Неизвестен']
+  credits[i]=[...new Set(names.map(register))]
+  for(let k of credits[i])people[k].ids.push(i)
  }
- if(!groups.has(aid)){groups.set(aid,albums.length);albums.push([esc(album),esc(artist),'neuro://covers.invalid/'+id,owner])}
- songs.push([esc(t),groups.get(aid),Number(localStorage['plays'+id]||0),id,esc(artist),Math.max(1,Math.floor(ms/1000))])
- }
+ albums.forEach((album,a)=>{
+  let ids=[...new Set(splitNames(album[3]).map(register))]
+  if(!ids.length){
+   let votes=new Map()
+   for(let i of tracks[a])for(let k of credits[i])votes.set(k,(votes.get(k)||0)+1)
+   ids=[[...votes.keys()].sort((x,y)=>votes.get(y)-votes.get(x))[0]]
+  }
+  owners[a]=ids
+  album[1]=ids.map(k=>people[k].name).join(', ')
+  for(let k of ids)people[k].releases.push(a)
+ })
+ idMap=new Map(all.map(i=>[songs[i][3]??i,i]))
+ permutation=mix(all.slice());personOrder=mix(people.map((_,k)=>k))
 }
-const tabs=['Главная','Профиль','Топ','Медиатека'],all=songs.map((_,i)=>i),sources=['YouTube Music','SoundCloud','Яндекс Музыка','Spotify','Apple Music','Audius','Облако','Navidrome']
+function onLibraryChanged(){
+ if(typeof AudioLibrary==='undefined')return
+ const curId=songs[cur]?songs[cur][3]:null
+ const qIds=queue.map(i=>songs[i]?songs[i][3]:null).filter(x=>x!=null)
+ const nextFiles=JSON.parse(AudioLibrary.scan())
+ rebuildLibrary(nextFiles)
+ likes=live?all.filter(i=>localStorage['like'+songs[i][3]]==='yes'):likes.filter(i=>i<songs.length)
+ queue=qIds.map(id=>idMap.get(id)).filter(i=>i!==undefined)
+ if(!queue.length)queue=all.slice()
+ if(curId!=null&&idMap.has(curId))cur=idMap.get(curId)
+ else cur=queue[0]||0
+ draw()
+}
+const tabs=['Главная','Профиль','Топ','Медиатека'],sources=['YouTube Music','SoundCloud','Яндекс Музыка','Spotify','Apple Music','Audius','Облако','Navidrome']
 let waveActive=false
 const waveName=['Газ','Погнали','Стартуем'][Math.floor(Math.random()*3)]
 function waveToggle(){
@@ -31,6 +82,8 @@ function waveToggle(){
  shufflePlay()
 }
 let query='',sortBy=localStorage.sortBy||'plays',repeat=0,baseQueue=null
+function mix(list){for(let i=list.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[list[i],list[j]]=[list[j],list[i]]}return list}
+rebuildLibrary(files)
 function waveBody(){if(waveActive)go(5);else waveToggle()}
 function score(a){return tracks[a].reduce((n,i)=>n+songs[i][2],0)}
 function sortedAlbums(by='plays'){
@@ -48,13 +101,12 @@ function results(){
 function sortAlbums(i){localStorage.sortBy=sortBy=i?'size':'plays';draw()}
 function findTracks(v){query=v;$('#hits').innerHTML=results()}
 function albumsTab(){mode=1;query='';go(3)}
-function mix(list){for(let i=list.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[list[i],list[j]]=[list[j],list[i]]}return list}
 function shuffle(){
  if(baseQueue){queue=baseQueue;baseQueue=null}
  else{baseQueue=queue.slice();queue=[cur,...mix(queue.filter(i=>i!==cur))]}
- draw();msg(baseQueue?'Перемешивание включено':'Исходный порядок')
+ savePlaybackState();draw();msg(baseQueue?'Перемешивание включено':'Исходный порядок')
 }
-function cycle(){repeat=(repeat+1)%3;draw();msg(['Без повтора','Повтор очереди','Повтор трека'][repeat])}
+function cycle(){repeat=(repeat+1)%3;savePlaybackState();draw();msg(['Без повтора','Повтор очереди','Повтор трека'][repeat])}
 function startCurrent(){sec=0;playing=true;begin();draw()}
 function rankedTracks(){return all.slice().sort((i,j)=>songs[j][2]-songs[i][2])}
 
@@ -64,41 +116,19 @@ function duration(){return songs[cur][5]||192}
 function failed(){waveActive=false;playing=started=false;draw();msg('Не удалось открыть аудио')}
 function ended(id){if(id===songs[cur][3]){if(repeat===2)startCurrent();else step(1)}}
 function credit(id){let s=songs.find(t=>t[3]===id);if(s){localStorage['plays'+id]=++s[2];log8.unshift([id,startAt||Date.now(),s[0],artist(songs.indexOf(s))]);localStorage.log8=JSON.stringify(log8);if([0,1,2].includes(page))draw()}}
-function positionAt(id,pos,len){if(id===songs[cur][3]){songs[cur][5]=Math.floor(len/1000);sec=Math.floor(pos/1000);tick()}}
-function begin(){if(live){startAt=Date.now();localStorage.lastSong=songs[cur][3];started=true;AudioLibrary.start(songs[cur][3],live?String(files[cur][1]):songs[cur][0],artist(cur).replaceAll('&amp;','&'))}}
+let lastSavedAt=0
+function savePlaybackState(force=false){
+ if(!live||typeof AudioLibrary==='undefined'||!AudioLibrary.saveState)return
+ const now=Date.now()
+ if(!force&&now-lastSavedAt<4000)return
+ lastSavedAt=now
+ const trackId=songs[cur]?songs[cur][3]:-1
+ const qIds=queue.slice(0,200).map(i=>songs[i]?songs[i][3]:null).filter(x=>x!=null)
+ AudioLibrary.saveState(trackId,sec*1000,repeat,!!baseQueue,JSON.stringify(qIds))
+}
+function positionAt(id,pos,len){if(id===songs[cur][3]){songs[cur][5]=Math.floor(len/1000);sec=Math.floor(pos/1000);tick();savePlaybackState(false)}}
+function begin(){if(live){startAt=Date.now();localStorage.lastSong=songs[cur][3];started=true;if(sec>0&&!AudioLibrary.seekOnStart)sec=0;if(sec>0&&AudioLibrary.seekOnStart)AudioLibrary.seekOnStart(sec*1000);AudioLibrary.start(songs[cur][3],live?String(files[cur][1]):songs[cur][0],artist(cur).replaceAll('&amp;','&'));savePlaybackState(true)}}
 
-const people=[],byKey=new Map(),credits=[],owners=[],tracks=albums.map(()=>[])
-function splitNames(raw){
- return String(raw||'').normalize('NFKC').replace(/[\[(]\s*(?:feat(?:uring)?|ft|фит)\.?\s+([^)\]]+)[)\]]/gi,';$1')
- .split(/[,;、\x00]|\s+(?:feat(?:uring)?|ft|фит)\.?(?:\s+|$)|\s+[&+×/x]\s+/gi)
- .map(n=>n.trim().replace(/\s+/g,' ')).filter(n=>n&&n!=='<unknown>')
-}
-function register(name){
- name=name.replace(/^@(?=fortuna 812$)/i,"");let key=name.toLowerCase()
- if(!byKey.has(key)){byKey.set(key,people.length);people.push({name:esc(name),ids:[],releases:[]})}
- return byKey.get(key)
-}
-for(let i of all){
- let a=songs[i][1],names=splitNames(live?files[i][2]:albums[a][1])
- tracks[a].push(i)
- let match=String(live?files[i][1]:songs[i][0]).match(/(?:^|[\s(\[])(?:feat(?:uring)?|ft|фит)\.?\s+([^)\]]+)/i)
- if(match&&names[0]!=="Неизвестен")names.push(...splitNames(match[1]))
- if(!names.length)names=splitNames(albums[a][3])
- if(!names.length)names=['Неизвестен']
- credits[i]=[...new Set(names.map(register))]
- for(let k of credits[i])people[k].ids.push(i)
-}
-albums.forEach((album,a)=>{
- let ids=[...new Set(splitNames(album[3]).map(register))]
- if(!ids.length){
- let votes=new Map()
- for(let i of tracks[a])for(let k of credits[i])votes.set(k,(votes.get(k)||0)+1)
- ids=[[...votes.keys()].sort((x,y)=>votes.get(y)-votes.get(x))[0]]
- }
- owners[a]=ids
- album[1]=ids.map(k=>people[k].name).join(', ')
- for(let k of ids)people[k].releases.push(a)
-})
 function artist(i){return credits[i].map(k=>people[k].name).join(', ')}
 function links(ids){return ids.map(k=>'<span class="link" role="link" onclick="event.stopPropagation();go('+(-1-k)+')">'+people[k].name+'</span>').join(', ')}
 const portraits={"pyrokinesis": "p1106141235.jpg", "aikko": "p881292809.jpg", "вышел покурить": "p1425920787.jpg", "хаски": "p909146745.jpg", "inspace": "p1472358170.jpg", "масло черного тмина": "p1456123418.jpg", "sted.d": "p973617177.jpg", "дайте танк (!)": "p1230051303.jpg", "bollywoodfm": "p1216632796.jpg", "платина": "p1309211809.jpg", "mayot": "p1458525039.jpg", "scally milano": "p1553893857.jpg", "fendiglock": "p1454101799.jpg", "fortuna 812": "p1721933897.jpg", "джон гарик": "p1709201102.jpg", "tuborosho": "p1744375473.jpg", "anonymous ember": "p1726051975.jpg", "playingtheangel": "p1326844035.jpg", "элэм": "p1197896312.jpg", "найтивыход": "p1107109307.jpg", "sqwoz bab": "p1355396814.jpg", "katanacss": "p1465990668.jpg", "twitterboy": "p1568427503.jpg", "otnose": "p1351221742.jpg", "zygomaticus": "p1449276998.jpg", "reidenshi": "p1571496399.jpg"}
@@ -119,10 +149,9 @@ function release(a){
  ids.map((i,j)=>songRow(i,'<span class="num">'+(j+1)+'</span>','',false)).join('')
 }
 const fav=JSON.parse(localStorage.fav8||'[]'),lists=JSON.parse(localStorage.lists8||'[]'),log8=JSON.parse(localStorage.log8||'[]')
-const idMap=new Map(all.map(i=>[songs[i][3]??i,i]))
 const keyAlbum=a=>'album:'+albums[a][1]+'|'+albums[a][0],keyPerson=k=>'artist:'+people[k].name
 const sortedOn=JSON.parse(localStorage.sorted8||'[true,false,true]')
-let detail={type:0,k:0},away=0,previousPage=0,permutation=mix(all.slice()),personOrder=mix(people.map((_,k)=>k)),startAt=0
+let detail={type:0,k:0},away=0,previousPage=0,startAt=0
 icons.user='M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a8 6 0 0 1 16 0v2Z'
 function navigation(){
  if(page!==1)editing=false
@@ -250,6 +279,24 @@ function remove8(k,i){lists[k].ids=lists[k].ids.filter(id=>id!==(songs[i][3]??i)
 
 
 if(live&&idMap.has(Number(localStorage.lastSong)))cur=idMap.get(Number(localStorage.lastSong))
+if(live&&typeof AudioLibrary!=='undefined'&&AudioLibrary.loadState){
+ try{
+  const rawState=AudioLibrary.loadState()
+  if(rawState){
+   const st=JSON.parse(rawState)
+   if(idMap.has(st.trackId))cur=idMap.get(st.trackId)
+   if(st.posMs>0)sec=Math.floor(st.posMs/1000)
+   if(typeof st.repeatMode==='number')repeat=st.repeatMode
+   const qIds=JSON.parse(st.queueJson||'[]')
+   const restoredQ=qIds.map(id=>idMap.get(id)).filter(i=>i!==undefined)
+   if(restoredQ.length){
+    if(st.shuffled)baseQueue=all.slice()
+    queue=restoredQ
+    if(!queue.includes(cur))queue.unshift(cur)
+   }
+  }
+ }catch(e){}
+}
 
 function msg(t){let a=$('aside');a.textContent=t;a.hidden=false;clearTimeout(timer);timer=setTimeout(()=>a.hidden=true,1900)}
 function go(n){stack.push([page,scrollY,detail]);page=n;draw();scrollTo(0,(n<0||n>=10)?($(".artwork").offsetHeight||0):0);if(n<0&&typeof matchMedia!=='undefined'&&!matchMedia('(prefers-reduced-motion: reduce)').matches)$('main').animate([{transform:'translateX(42%)',opacity:.1},{transform:'translateX(0)',opacity:1}],{duration:320,easing:'ease-out'})}
@@ -276,7 +323,7 @@ function step(d){
  if(j>=queue.length&&repeat===0){shufflePlay();return}
  cur=queue[(j+queue.length)%queue.length];startCurrent()
 }
-function toggle(){playing=!playing;if(live){if(!started)begin();else AudioLibrary.pause(!playing)}draw();if(!live&&playing)msg('Демо без звука')}
+function toggle(){playing=!playing;if(live){if(!started)begin();else AudioLibrary.pause(!playing);savePlaybackState(true)}draw();if(!live&&playing)msg('Демо без звука')}
 function like(){likes=likes.includes(cur)?likes.filter(i=>i!==cur):[cur,...likes];if(live)localStorage["like"+songs[cur][3]]=likes.includes(cur)?"yes":"no";else localStorage.likes=JSON.stringify(likes);draw()}
 function clock(s){return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
 icons.gear='M10 2h4l.6 3 2 .9 2.7-1.3 2 3.5-2.2 2V14l2.2 2-2 3.5-2.7-1.3-2 .9L14 22h-4l-.6-3-2-.9-2.7 1.3-2-3.5 2.2-2V10L2.7 8l2-3.5 2.7 1.3 2-.9ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0'
