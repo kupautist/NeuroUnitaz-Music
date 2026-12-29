@@ -164,7 +164,7 @@ function indicator(i){
 }
 function songRow(i,prefix='',suffix='',cover=true){
  const hot=playing&&i===cur
- return btn('pick('+i+')',prefix+(cover?img(songs[i][1]):'')+info(i)+(suffix||(!hot?'<span class="num">'+clock(songs[i][5]||192)+'</span>':''))+indicator(i),'row'+(hot?' sounding':''))
+ return '<div class="row trackWrap'+(hot?' sounding':'')+'">'+btn('pick('+i+')',prefix+(cover?img(songs[i][1]):'')+info(i)+(suffix||(!hot?'<span class="num">'+clock(songs[i][5]||192)+'</span>':''))+indicator(i),'row')+btn('trackMenu('+i+')','⋯','moreBtn')+'</div>'
 }
 function rows(ids,rank=false){
  return ids.map((i,j)=>songRow(i,rank?'<span class="num">'+String(j+1).padStart(2,'0')+'</span>':'',rank?'<b>'+songs[i][2]+'</b>':'')).join('')||'<p>Пока пусто</p>'
@@ -173,7 +173,7 @@ function artistData(k){
  const p=people[k],guest=[...new Set(p.ids.map(i=>songs[i][1]).filter(a=>!owners[a].includes(k)))]
  return [p.ids.slice().sort((i,j)=>songs[j][2]-songs[i][2]),p.releases,guest]
 }
-const titles8=['Популярные','Свои релизы','Участие','Любимые треки','Любимые альбомы','Любимые артисты','История','Плейлисты','В плейлист','Плейлист']
+const titles8=['Популярные','Свои релизы','Участие','Любимые треки','Любимые альбомы','Любимые артисты','История','Плейлисты','В плейлист','Плейлист','Дубликаты']
 function more(type,k=0,label=titles8[type]){return btn('expand8('+type+','+k+')','<h2>'+label+'</h2>'+icon('arrow'),'line more')}
 function expand8(type,k){let prev=detail;detail={type,k};go(9);stack[stack.length-1][2]=prev}
 function profile(k){
@@ -244,6 +244,7 @@ function detailView(){
  if(t===5)return people.map((p,i)=>fav.includes(keyPerson(i))?personCard(i):'').join('')||'<p>Пока пусто</p>'
  if(t===6)return listenLog()
  if(t===9)return '<h1>'+esc(lists[k].name)+'</h1>'+listTracks(k).map(i=>'<div class="row">'+songRow(i)+btn('remove8('+k+','+i+')','−','star')+'</div>').join('')
+ if(t===10)return dupesView()
  return '<input id="listName" type="search" maxlength="60" placeholder="Название плейлиста">'+btn('newList()',t===8?'Создать и добавить':'Создать','chip on')+'<p>Добавляй треки через полный экран плеера.</p>'+lists.map((l,i)=>btn(t===8?'addTrack('+i+')':'expand8(9,'+i+')','<b class="grow">'+esc(l.name)+'</b>'+amount(l.ids.length),'row')).join('')
 }
 function remove8(k,i){lists[k].ids=lists[k].ids.filter(id=>id!==(songs[i][3]??i));saveLists()}
@@ -303,12 +304,12 @@ if(page===1)s+=personal()
 if(page===9)s+=detailView()
 if(page===2)s+='<h1>Мой топ</h1><p>За всё время · '+(live?'С начала использования':'Пример статистики')+'</p>'+line('Треки')+'<small style="text-align:right">Прослушивания</small>'+rows(ranked,true)
 if(page===3){
-s+=line('Медиатека',8)+'<input id="query" type="search" placeholder="Поиск по медиатеке" oninput="findTracks(this.value)"><div class="strip">'+['Треки','Альбомы','Артисты','Любимые','Плейлисты'].map((t,i)=>btn('mode='+i+';draw()',t,'chip '+(i===mode?'on':''))).join('')+'</div><br><div id="hits">'+results()+'</div>'+line('Добавить по ссылке',8)}
+s+=line('Медиатека',8)+'<input id="query" type="search" placeholder="Поиск по медиатеке" oninput="findTracks(this.value)"><div class="strip">'+['Треки','Альбомы','Артисты','Любимые','Плейлисты'].map((t,i)=>btn('mode='+i+';draw()',t,'chip '+(i===mode?'on':''))).join('')+btn('expand8(10,0)','Дубликаты','chip')+'</div><br><div id="hits">'+results()+'</div>'+line('Добавить по ссылке',8)}
 
 if(page===4)s+=img(a,'big')+'<div class="line">'+btn('go('+(10+a)+')','<h2>'+songs[cur][0]+'</h2><small>'+links(credits[cur])+'</small>')+btn('like()',icon('heart',likes.includes(cur)))+'</div><input id="seek" type="range" max="'+duration()+'" value="'+sec+'" oninput="sec=+this.value;tick()" onchange="if(live)AudioLibrary.seek(sec*1000)"><div class="line" style="margin:0"><small id="time">'+clock(sec)+'</small><small>'+clock(duration())+'</small></div><div class="controls">'+btn('shuffle()',icon('shuffle'),baseQueue?'enabled':'muted')+btn('step(-1)',icon('prev'))+btn('toggle()',play,'circle')+btn('step(1)',icon('next'))+btn('cycle()',icon('repeat')+(repeat===2?'¹':''),repeat?'enabled':'muted')+'</div>'+more(8,cur,'Добавить в плейлист')+line('Очередь',7)+'<p>'+(live?'На телефоне':'Демо без звука')+'</p>'
 if(page===5)s+=line('Новая музыка')+'<input type="range" value="'+novel+'" oninput="localStorage.novel=novel=this.value;this.nextSibling.textContent=novel+\' %\'"><small>'+novel+' %</small><p>Сейчас треки перемешиваются случайно. Подборки появятся после подключения источников.</p>'+line('Дальше',7)+rows(queue.slice(queue.indexOf(cur)+1).concat(queue.slice(0,queue.indexOf(cur))).slice(0,4))
-if(page===6)s+=btn('AudioLibrary.pin()','Добавить виджет на рабочий стол '+icon('plus'),'row')+line('Настройки волны',5)+'<h1>Источники</h1><p>Пока это макет. Доступность бесплатного прослушивания зависит от сервиса.</p>'+['На телефоне',...sources].map(t=>btn('msg(\'Подключение пока недоступно\')','<b class="grow">'+t+'</b><small>Демо</small>'+icon('plus'),'row')).join('')
-if(page===7)s+=queue.map((i,j)=>'<div class="row">'+songRow(i)+(j?btn('up('+j+')','↑ Выше'):'')+'</div>').join('')
+if(page===6)s+=btn('AudioLibrary.pin()','Добавить виджет на рабочий стол '+icon('plus'),'row')+btn('expand8(10,0)','Поиск дублей в медиатеке '+icon('arrow'),'row')+line('Настройки волны',5)+'<h1>Источники</h1><p>Пока это макет. Доступность бесплатного прослушивания зависит от сервиса.</p>'+['На телефоне',...sources].map(t=>btn('msg(\'Подключение пока недоступно\')','<b class="grow">'+t+'</b><small>Демо</small>'+icon('plus'),'row')).join('')
+if(page===7)s+=queue.map((i,j)=>'<div class="row'+(i===cur?' current':'')+'">'+songRow(i)+(j?btn('up('+j+')','↑','qBtn'):'')+(j<queue.length-1?btn('down('+j+')','↓','qBtn'):'')+btn('dropFromQueue('+j+')','✕','qBtn')+'</div>').join('')||'<p>Очередь пуста</p>'
 if(page===8)s+='<h1>По ссылке</h1><input type="search" placeholder="Ссылка на трек или альбом">'+btn('msg(\'Загрузка пока недоступна\')','Добавить','chip on')+'<p>Демо · Ссылки никуда не отправляются</p>'
 if(page>=10)s+=release(page-10)
 if(page<0)s+=profile(-1-page)
@@ -324,6 +325,54 @@ function shufflePlay(){
  cur=queue[0];startCurrent()
 }
 function up(j){baseQueue=null;queue.splice(j-1,0,queue.splice(j,1)[0]);draw()}
+function down(j){baseQueue=null;queue.splice(j+1,0,queue.splice(j,1)[0]);draw()}
+function dropFromQueue(j){
+ baseQueue=null
+ if(queue.length<=1)return msg('Нельзя удалить последний трек')
+ const removed=queue.splice(j,1)[0]
+ if(removed===cur){cur=queue[Math.min(j,queue.length-1)];startCurrent()}
+ else draw()
+}
+function playNext(i){
+ baseQueue=null
+ const idx=queue.indexOf(i)
+ if(idx!==-1&&idx!==queue.indexOf(cur))queue.splice(idx,1)
+ const pos=queue.indexOf(cur)
+ queue.splice(pos+1,0,i)
+ closeSheet();msg('Добавлено следующим')
+}
+function addQueueEnd(i){
+ baseQueue=null
+ queue.push(i)
+ closeSheet();msg('Добавлено в конец очереди')
+}
+function trackMenu(i){
+ let el=$('#sheet')
+ if(!el&&typeof document!=='undefined'&&document.createElement){el=document.createElement('div');el.id='sheet';document.body.appendChild(el)}
+ if(!el)return
+ const extra=typeof extraTrackMenu==='function'?extraTrackMenu(i):''
+ el.innerHTML='<div class="sheetBack" onclick="closeSheet()"><div class="sheet" onclick="event.stopPropagation()">'
+  +'<div class="sheetHead">'+img(songs[i][1])+'<div class="grow"><b>'+songs[i][0]+'</b><small>'+artist(i)+'</small></div></div>'
+  +btn('playNext('+i+')','Добавить следующим','row')
+  +btn('addQueueEnd('+i+')','В конец очереди','row')
+  +btn('closeSheet();detail={type:8,k:'+i+'};go(9)','Добавить в плейлист','row')
+  +btn('closeSheet();go('+(10+songs[i][1])+')','Перейти к альбому','row')
+  +btn('closeSheet();go('+(-1-credits[i][0])+')','Перейти к артисту','row')
+  +extra
+  +'</div></div>'
+}
+function closeSheet(){const el=$('#sheet');if(el)el.innerHTML=''}
+function dupesView(){
+ const groups=new Map()
+ for(let i of all){
+  const key=songs[i][0].toLowerCase().replace(/\s+/g,' ').trim()+'|'+Math.round((songs[i][5]||0)/2)
+  if(!groups.has(key))groups.set(key,[])
+  groups.get(key).push(i)
+ }
+ const dupes=[...groups.values()].filter(g=>g.length>1)
+ if(!dupes.length)return '<p>Дубликаты не найдены.</p>'
+ return '<p>Найдено групп дублей: '+dupes.length+'</p>'+dupes.map(g=>'<div class="dupeGroup">'+g.map(i=>songRow(i)).join('')+'</div>').join('')
+}
 function tick(){if($('#seek')){$('#seek').value=sec;$('#time').textContent=clock(sec)}}
 setInterval(()=>{if(!live&&playing){if(++sec>=192)step(1);tick()}},1000)
 draw()

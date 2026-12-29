@@ -93,3 +93,13 @@ nav button{flex-direction:column;gap:3px;font-size:12px;padding:9px 0 0}
 .nickname{max-width:100%}
 #nick{background:white;border-radius:10px;padding:12px;margin-bottom:8px;font-size:17px}
 .removePic{display:block;color:#666;margin-top:12px}
+.trackWrap{padding:0!important;gap:4px}
+.trackWrap>.row{flex:1;min-width:0}
+.moreBtn,.qBtn{min-width:36px;min-height:40px;text-align:center;font-size:18px;opacity:.7;flex:none}
+.sheetBack{position:fixed;inset:0;background:#0007;z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.sheet{width:100%;max-width:620px;background:#f6f5f2;color:#111;border-radius:20px 20px 0 0;padding:16px 19px 24px;max-height:82vh;overflow:auto}
+.dark .sheet{background:#1b1e20;color:#fafafa}
+.sheetHead{display:flex;align-items:center;gap:12px;padding-bottom:12px;margin-bottom:8px;border-bottom:1px solid #0002}
+.dark .sheetHead{border-color:#fff2}
+.dupeGroup{margin:12px 0;padding:8px 12px;border-radius:14px;background:#0000000a}
+.dark .dupeGroup{background:#ffffff0d}
