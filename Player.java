@@ -119,6 +119,39 @@ public class Player extends WebViewClient {
  }
  @JavascriptInterface public void pause(boolean stop){m.runOnUiThread(()->{if(stop||!focusMusic()){silence();return;}want=true;if(ready)mp.start();refresh();});}
  @JavascriptInterface public void seek(int ms){m.runOnUiThread(()->{if(ready){last=ms;mp.seekTo(ms);h.postDelayed(this::refresh,250);}});}
+ String pendingBackup="";
+ @JavascriptInterface public void exportBackup(String json){
+  pendingBackup=json==null?"":json;
+  m.runOnUiThread(()->{
+   Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE,"neuromusic-backup.json");
+   try{m.startActivityForResult(i,85);}catch(Exception e){event("msg('Не удалось открыть выбор файла')");}
+  });
+ }
+ @JavascriptInterface public void importBackup(){
+  m.runOnUiThread(()->{
+   Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+   try{m.startActivityForResult(i,86);}catch(Exception e){event("msg('Не удалось открыть выбор файла')");}
+  });
+ }
+ void onExportUri(Uri uri){
+  if(uri==null){pendingBackup="";return;}
+  try(OutputStream os=m.getContentResolver().openOutputStream(uri)){
+   if(os!=null)os.write(pendingBackup.getBytes("UTF-8"));
+   event("msg('Бэкап сохранён')");
+  }catch(Exception e){event("msg('Ошибка сохранения бэкапа')");}
+  pendingBackup="";
+ }
+ void onImportUri(Uri uri){
+  if(uri==null)return;
+  try(InputStream is=m.getContentResolver().openInputStream(uri)){
+   if(is==null)return;
+   ByteArrayOutputStream buf=new ByteArrayOutputStream();
+   byte[] b=new byte[4096];int n;
+   while((n=is.read(b))!=-1)buf.write(b,0,n);
+   String b64=android.util.Base64.encodeToString(buf.toByteArray(),android.util.Base64.NO_WRAP);
+   event("if(typeof onBackupLoaded==='function')onBackupLoaded('"+b64+"')");
+  }catch(Exception e){event("msg('Ошибка чтения бэкапа')");}
+ }
  final android.os.Handler h=new android.os.Handler(android.os.Looper.getMainLooper());
  final Runnable poll=new Runnable(){public void run(){
  if(ready&&mp!=null&&mp.isPlaying()){int pos=mp.getCurrentPosition();if(pos/1000!=last/1000)Widget.progress(m,pos,length);record(pos);event("positionAt("+selected+","+pos+","+length+")");}
