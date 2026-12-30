@@ -1,4 +1,5 @@
 import concurrent.futures
+import logging
 import shutil
 import subprocess
 import sys
@@ -14,6 +15,14 @@ BASE_DIR = (
 BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", BASE_DIR))
 DL_DIR = BASE_DIR / "downloads"
 DL_DIR.mkdir(exist_ok=True)
+LOG_FILE = BASE_DIR / "downloader.log"
+
+logging.basicConfig(
+    filename=str(LOG_FILE),
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    encoding="utf-8",
+)
 
 
 def find_tool(name, extra=()):
@@ -39,13 +48,17 @@ class App:
     def __init__(self, root):
         self.root = root
         root.title("Нейроунитаз Загрузчик")
-        root.geometry("560x540")
+        root.geometry("600x580")
         root.configure(bg="#0d1011")
 
         self.executor = concurrent.futures.ThreadPoolExecutor(max_workers=3)
         self.tasks = []
         self.task_seq = 0
         self.lock = threading.Lock()
+        self.pause_event = threading.Event()
+        self.pause_event.set()
+        self.paused = False
+        self.push_progress = ""
 
         fg = "#fafafa"
         muted = "#a7adb0"
@@ -83,13 +96,23 @@ class App:
 
         self.dl_btn = tk.Button(btn_row, text="Скачать MP3", command=self.start_download,
                                 bg=fg, fg="#0d1011", relief="flat", font=("Segoe UI", 10, "bold"),
-                                padx=14, pady=8, cursor="hand2")
-        self.dl_btn.pack(side="left", padx=(0, 8))
+                                padx=12, pady=8, cursor="hand2")
+        self.dl_btn.pack(side="left", padx=(0, 6))
 
         self.push_btn = tk.Button(btn_row, text="Отправить на телефон", command=self.start_push,
                                   bg=accent, fg="#0d1011", relief="flat", font=("Segoe UI", 10, "bold"),
-                                  padx=14, pady=8, cursor="hand2")
-        self.push_btn.pack(side="left")
+                                  padx=12, pady=8, cursor="hand2")
+        self.push_btn.pack(side="left", padx=(0, 6))
+
+        self.pause_btn = tk.Button(btn_row, text="Пауза", command=self.toggle_pause,
+                                   bg="#2a2f33", fg=fg, relief="flat", font=("Segoe UI", 10),
+                                   padx=12, pady=8, cursor="hand2")
+        self.pause_btn.pack(side="left", padx=(0, 6))
+
+        self.clean_btn = tk.Button(btn_row, text="Очистить на ПК", command=self.start_cleanup,
+                                   bg="#2a2f33", fg=fg, relief="flat", font=("Segoe UI", 10),
+                                   padx=12, pady=8, cursor="hand2")
+        self.clean_btn.pack(side="left")
 
         self.counts_var = tk.StringVar(value="Обрабатывается: 0  |  Готово: 0")
         tk.Label(root, textvariable=self.counts_var, bg="#0d1011", fg=accent,
@@ -109,9 +132,10 @@ class App:
 
         self.status_var = tk.StringVar(value="Вставь ссылку (Ctrl+V в любой раскладке) и нажми «Скачать MP3»")
         tk.Label(root, textvariable=self.status_var, bg="#0d1011", fg=muted,
-                 font=("Segoe UI", 9), anchor="w", wraplength=520, justify="left").pack(
+                 font=("Segoe UI", 9), anchor="w", wraplength=560, justify="left").pack(
             fill="x", padx=18, pady=(0, 14)
         )
+        logging.info("App started. ADB=%s FFMPEG=%s", ADB_EXE, FFMPEG_EXE)
         self.refresh_ui()
 
     def _ctrl_hotkey(self, e):
@@ -134,6 +158,19 @@ class App:
         except tk.TclError:
             self.set_status("Буфер обмена пуст")
 
+    def toggle_pause(self):
+        self.paused = not self.paused
+        if self.paused:
+            self.pause_event.clear()
+            self.pause_btn.config(text="Продолжить", bg="#e09f3e", fg="#0d1011")
+            self.set_status("Пауза: новые загрузки и отправка приостановлены")
+            logging.info("Paused by user")
+        else:
+            self.pause_event.set()
+            self.pause_btn.config(text="Пауза", bg="#2a2f33", fg="#fafafa")
+            self.set_status("Возобновлено")
+            logging.info("Resumed by user")
+
     def set_status(self, text):
         self.root.after(0, lambda: self.status_var.set(text))
 
@@ -150,7 +187,8 @@ class App:
                 self.queue_box.insert(tk.END, f"{t['state']}  —  {t['label']}")
             active_count = len(active_tasks)
 
-        self.counts_var.set(f"Обрабатывается: {active_count}  |  Готово: {len(files)}")
+        extra = f"  |  {self.push_progress}" if self.push_progress else ""
+        self.counts_var.set(f"Обрабатывается: {active_count}  |  Готово: {len(files)}{extra}")
 
     def _schedule_refresh(self):
         self.root.after(0, self.refresh_ui)
@@ -173,6 +211,7 @@ class App:
                     "done": False,
                 }
                 self.tasks.append(task)
+            logging.info("Queued URL: %s", url)
             self.executor.submit(self._download, task)
         self.refresh_ui()
         self.set_status(f"Добавлено в очередь: {len(urls)}. Можно вставлять следующую ссылку.")
@@ -186,7 +225,10 @@ class App:
                 task["done"] = done
             self._schedule_refresh()
 
+        self.pause_event.wait()
+
         def on_progress(d):
+            self.pause_event.wait()
             st = d.get("status")
             title = (d.get("info_dict") or {}).get("title")
             if st == "downloading":
@@ -226,10 +268,12 @@ class App:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 ydl.download([task["url"]])
             update_task("✅ Готово", done=True)
+            logging.info("Download finished: %s (%s)", task["label"], task["url"])
             self.set_status(f"Готово: {task['label']}")
         except Exception as e:
+            logging.exception("Download failed for %s", task["url"])
             update_task(f"❌ Ошибка: {str(e)[:40]}")
-            self.set_status(f"Ошибка скачивания: {e}")
+            self.set_status(f"Ошибка скачивания (подробности в downloader.log): {e}")
 
     def start_push(self):
         if not ADB_EXE:
@@ -250,10 +294,15 @@ class App:
             lines = [l for l in res.stdout.splitlines()[1:] if "\tdevice" in l]
             if not lines:
                 self.set_status("Телефон не подключён или не авторизован по USB (отладка по USB)")
+                logging.warning("Push aborted: no ADB device")
                 return
             sent = 0
+            total = len(files)
             for idx, f in enumerate(files, 1):
-                self.set_status(f"Отправка ({idx}/{len(files)}): {f.name}")
+                self.pause_event.wait()
+                self.push_progress = f"Отправка: {idx}/{total}"
+                self._schedule_refresh()
+                self.set_status(f"Отправка ({idx}/{total}): {f.name}")
                 r = subprocess.run([ADB_EXE, "push", str(f), "/sdcard/Music/"],
                                    capture_output=True, text=True, creationflags=create_flags())
                 if r.returncode == 0:
@@ -264,17 +313,57 @@ class App:
                         "--arg", f"/storage/emulated/0/Music/{f.name}",
                     ], capture_output=True, text=True, creationflags=create_flags())
                     sent += 1
+                    logging.info("Pushed (%d/%d): %s", idx, total, f.name)
+                else:
+                    logging.error("ADB push failed for %s: %s %s", f.name, r.stdout, r.stderr)
             subprocess.run([
                 ADB_EXE, "shell", "content", "call",
                 "--uri", "content://media/external/file",
                 "--method", "scan_volume",
                 "--arg", "external_primary",
             ], capture_output=True, text=True, creationflags=create_flags())
-            self.set_status(f"Отправлено на телефон и проиндексировано: {sent}/{len(files)}")
+            self.set_status(f"Отправлено на телефон и проиндексировано: {sent}/{total}")
         except Exception as e:
-            self.set_status(f"Ошибка ADB: {e}")
+            logging.exception("ADB push error")
+            self.set_status(f"Ошибка ADB (подробности в downloader.log): {e}")
         finally:
+            self.push_progress = ""
+            self._schedule_refresh()
             self.root.after(0, lambda: self.push_btn.config(state="normal"))
+
+    def start_cleanup(self):
+        if not ADB_EXE:
+            self.set_status("ADB не найден.")
+            return
+        self.clean_btn.config(state="disabled")
+        self.set_status("Сверяем файлы с телефоном...")
+        threading.Thread(target=self._cleanup, daemon=True).start()
+
+    def _cleanup(self):
+        try:
+            res = subprocess.run([ADB_EXE, "devices"], capture_output=True, text=True,
+                                 creationflags=create_flags())
+            lines = [l for l in res.stdout.splitlines()[1:] if "\tdevice" in l]
+            if not lines:
+                self.set_status("Подключи телефон по USB, чтобы проверить какие треки уже там")
+                return
+            ls_res = subprocess.run([ADB_EXE, "shell", "ls -1 /storage/emulated/0/Music/"],
+                                    capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                    creationflags=create_flags())
+            on_phone = {line.strip() for line in ls_res.stdout.splitlines() if line.strip().endswith(".mp3")}
+            removed = 0
+            for f in list(DL_DIR.glob("*.mp3")):
+                if f.name in on_phone:
+                    f.unlink()
+                    removed += 1
+            logging.info("Cleanup removed %d local MP3 files already on phone", removed)
+            self._schedule_refresh()
+            self.set_status(f"Удалено с ПК (уже есть на телефоне): {removed}")
+        except Exception as e:
+            logging.exception("Cleanup error")
+            self.set_status(f"Ошибка очистки: {e}")
+        finally:
+            self.root.after(0, lambda: self.clean_btn.config(state="normal"))
 
 
 if __name__ == "__main__":
