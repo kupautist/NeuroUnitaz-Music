@@ -1,4 +1,4 @@
-import os
+import concurrent.futures
 import shutil
 import subprocess
 import sys
@@ -39,8 +39,13 @@ class App:
     def __init__(self, root):
         self.root = root
         root.title("Нейроунитаз Загрузчик")
-        root.geometry("520x440")
+        root.geometry("560x540")
         root.configure(bg="#0d1011")
+
+        self.executor = concurrent.futures.ThreadPoolExecutor(max_workers=3)
+        self.tasks = []
+        self.task_seq = 0
+        self.lock = threading.Lock()
 
         fg = "#fafafa"
         muted = "#a7adb0"
@@ -66,6 +71,7 @@ class App:
                   cursor="hand2").pack(side="left", padx=(8, 0))
 
         self.entry.bind("<Control-KeyPress>", self._ctrl_hotkey)
+        self.entry.bind("<Return>", lambda e: self.start_download())
         menu = tk.Menu(root, tearoff=0)
         menu.add_command(label="Вставить", command=lambda: self.entry.event_generate("<<Paste>>"))
         menu.add_command(label="Копировать", command=lambda: self.entry.event_generate("<<Copy>>"))
@@ -85,16 +91,28 @@ class App:
                                   padx=14, pady=8, cursor="hand2")
         self.push_btn.pack(side="left")
 
+        self.counts_var = tk.StringVar(value="Обрабатывается: 0  |  Готово: 0")
+        tk.Label(root, textvariable=self.counts_var, bg="#0d1011", fg=accent,
+                 font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=18, pady=(0, 6))
+
+        tk.Label(root, text="Обрабатывается / В очереди:", bg="#0d1011", fg=muted,
+                 font=("Segoe UI", 9)).pack(anchor="w", padx=18)
+        self.queue_box = tk.Listbox(root, bg=card, fg=fg, selectbackground="#2e3438",
+                                    relief="flat", font=("Segoe UI", 9), height=5, activestyle="none")
+        self.queue_box.pack(fill="x", padx=18, pady=(2, 10))
+
+        tk.Label(root, text="Готово (MP3):", bg="#0d1011", fg=muted,
+                 font=("Segoe UI", 9)).pack(anchor="w", padx=18)
         self.listbox = tk.Listbox(root, bg=card, fg=fg, selectbackground="#2e3438",
                                   relief="flat", font=("Segoe UI", 10), activestyle="none")
-        self.listbox.pack(fill="both", expand=True, padx=18, pady=(0, 10))
+        self.listbox.pack(fill="both", expand=True, padx=18, pady=(2, 10))
 
         self.status_var = tk.StringVar(value="Вставь ссылку (Ctrl+V в любой раскладке) и нажми «Скачать MP3»")
         tk.Label(root, textvariable=self.status_var, bg="#0d1011", fg=muted,
-                 font=("Segoe UI", 9), anchor="w", wraplength=480, justify="left").pack(
+                 font=("Segoe UI", 9), anchor="w", wraplength=520, justify="left").pack(
             fill="x", padx=18, pady=(0, 14)
         )
-        self.refresh_list()
+        self.refresh_ui()
 
     def _ctrl_hotkey(self, e):
         if e.keycode == 86:
@@ -119,21 +137,71 @@ class App:
     def set_status(self, text):
         self.root.after(0, lambda: self.status_var.set(text))
 
-    def refresh_list(self):
+    def refresh_ui(self):
+        files = sorted(DL_DIR.glob("*.mp3"), key=lambda x: x.stat().st_mtime, reverse=True)
         self.listbox.delete(0, tk.END)
-        for p in sorted(DL_DIR.glob("*.mp3"), key=lambda x: x.stat().st_mtime, reverse=True):
+        for p in files:
             self.listbox.insert(tk.END, p.name)
 
+        self.queue_box.delete(0, tk.END)
+        with self.lock:
+            active_tasks = [t for t in self.tasks if not t["done"]]
+            for t in active_tasks:
+                self.queue_box.insert(tk.END, f"{t['state']}  —  {t['label']}")
+            active_count = len(active_tasks)
+
+        self.counts_var.set(f"Обрабатывается: {active_count}  |  Готово: {len(files)}")
+
+    def _schedule_refresh(self):
+        self.root.after(0, self.refresh_ui)
+
     def start_download(self):
-        url = self.url_var.get().strip()
-        if not url:
+        raw = self.url_var.get().strip()
+        if not raw:
             self.set_status("Вставь ссылку на YouTube или SoundCloud")
             return
-        self.dl_btn.config(state="disabled")
-        self.set_status("Скачивание и конвертация в MP3...")
-        threading.Thread(target=self._download, args=(url,), daemon=True).start()
+        urls = [u.strip() for u in raw.splitlines() if u.strip()]
+        self.url_var.set("")
+        for url in urls:
+            with self.lock:
+                self.task_seq += 1
+                task = {
+                    "id": self.task_seq,
+                    "url": url,
+                    "label": url[:58] + ("..." if len(url) > 58 else ""),
+                    "state": "⏳ В очереди",
+                    "done": False,
+                }
+                self.tasks.append(task)
+            self.executor.submit(self._download, task)
+        self.refresh_ui()
+        self.set_status(f"Добавлено в очередь: {len(urls)}. Можно вставлять следующую ссылку.")
 
-    def _download(self, url):
+    def _download(self, task):
+        def update_task(state, label=None, done=False):
+            with self.lock:
+                task["state"] = state
+                if label:
+                    task["label"] = label
+                task["done"] = done
+            self._schedule_refresh()
+
+        def on_progress(d):
+            st = d.get("status")
+            title = (d.get("info_dict") or {}).get("title")
+            if st == "downloading":
+                total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+                dl = d.get("downloaded_bytes") or 0
+                pct = f"{int(dl * 100 / total)}%" if total else "..."
+                update_task(f"⬇ {pct}", title)
+            elif st == "finished":
+                update_task("⚙ Конвертация MP3...", title)
+
+        def on_post(d):
+            if d.get("status") == "started":
+                update_task("⚙ Обработка тегов...")
+
+        update_task("⬇ Подключение...")
         try:
             import yt_dlp
             ydl_opts = {
@@ -147,28 +215,29 @@ class App:
                 "writethumbnail": True,
                 "quiet": True,
                 "no_warnings": True,
+                "progress_hooks": [on_progress],
+                "postprocessor_hooks": [on_post],
             }
             if FFMPEG_EXE:
                 ydl_opts["ffmpeg_location"] = str(Path(FFMPEG_EXE).parent)
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                ydl.download([url])
-            self.root.after(0, lambda: (self.url_var.set(""), self.refresh_list()))
-            self.set_status("Готово! Трек скачан в папку downloads.")
+                ydl.download([task["url"]])
+            update_task("✅ Готово", done=True)
+            self.set_status(f"Готово: {task['label']}")
         except Exception as e:
+            update_task(f"❌ Ошибка: {str(e)[:40]}")
             self.set_status(f"Ошибка скачивания: {e}")
-        finally:
-            self.root.after(0, lambda: self.dl_btn.config(state="normal"))
 
     def start_push(self):
         if not ADB_EXE:
-            self.set_status("ADB не найден. Подключи телефон с отладкой по USB и положи adb.exe рядом.")
+            self.set_status("ADB не найден. Подключи телефон с отладкой по USB.")
             return
         files = sorted(DL_DIR.glob("*.mp3"))
         if not files:
             self.set_status("В папке downloads нет MP3 файлов")
             return
         self.push_btn.config(state="disabled")
-        self.set_status("Отправка на телефон через ADB...")
+        self.set_status(f"Отправка {len(files)} треков на телефон...")
         threading.Thread(target=self._push, args=(files,), daemon=True).start()
 
     def _push(self, files):
@@ -180,17 +249,25 @@ class App:
                 self.set_status("Телефон не подключён или не авторизован по USB (отладка по USB)")
                 return
             sent = 0
-            for f in files:
+            for idx, f in enumerate(files, 1):
+                self.set_status(f"Отправка ({idx}/{len(files)}): {f.name}")
                 r = subprocess.run([ADB_EXE, "push", str(f), "/sdcard/Music/"],
                                    capture_output=True, text=True, creationflags=create_flags())
                 if r.returncode == 0:
                     subprocess.run([
-                        ADB_EXE, "shell", "am", "broadcast",
-                        "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
-                        "-d", f"file:///sdcard/Music/{f.name}"
+                        ADB_EXE, "shell", "content", "call",
+                        "--uri", "content://media/external/file",
+                        "--method", "scan_file",
+                        "--arg", f"/sdcard/Music/{f.name}",
                     ], capture_output=True, text=True, creationflags=create_flags())
                     sent += 1
-            self.set_status(f"Отправлено треков на телефон: {sent}/{len(files)}")
+            subprocess.run([
+                ADB_EXE, "shell", "content", "call",
+                "--uri", "content://media/external/file",
+                "--method", "scan_volume",
+                "--arg", "external_primary",
+            ], capture_output=True, text=True, creationflags=create_flags())
+            self.set_status(f"Отправлено на телефон и проиндексировано: {sent}/{len(files)}")
         except Exception as e:
             self.set_status(f"Ошибка ADB: {e}")
         finally:
