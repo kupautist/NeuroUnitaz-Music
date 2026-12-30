@@ -213,6 +213,9 @@ class App:
                     {"key": "EmbedThumbnail"},
                 ],
                 "writethumbnail": True,
+                "ignoreerrors": True,
+                "retries": 3,
+                "fragment_retries": 3,
                 "quiet": True,
                 "no_warnings": True,
                 "progress_hooks": [on_progress],
@@ -258,7 +261,7 @@ class App:
                         ADB_EXE, "shell", "content", "call",
                         "--uri", "content://media/external/file",
                         "--method", "scan_file",
-                        "--arg", f"/sdcard/Music/{f.name}",
+                        "--arg", f"/storage/emulated/0/Music/{f.name}",
                     ], capture_output=True, text=True, creationflags=create_flags())
                     sent += 1
             subprocess.run([
